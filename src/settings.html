@@ -1,0 +1,496 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DockBat</title>
+<style>
+  :root {
+    --bg: #f4f4f6; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8;
+    --accent: #2f7cf6; --accent-text: #ffffff; --chip: #ececf0; --track: #e5e5ea;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.04);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161618; --card: #222225; --text: #f2f2f4; --muted: #9a9aa2; --line: #34343a;
+      --accent: #4b8ffa; --chip: #2e2e33; --track: #3a3a40;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    padding: 16px; -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  .card { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px; margin-bottom: 12px; }
+  h2 { font-size: 13px; font-weight: 600; margin: 0; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .label { color: var(--muted); font-size: 12px; margin: 14px 0 6px; }
+
+  /* Status */
+  .hero { display: flex; align-items: center; gap: 16px; }
+  .hero .info { flex: 1; min-width: 0; }
+  .hero .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero .pct { font-size: 34px; font-weight: 600; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin-top: 10px; }
+  .bar > div { height: 100%; border-radius: 4px; width: 0; transition: width .4s, background .4s; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--chip); color: var(--muted); margin-left: 6px; vertical-align: 2px; }
+  .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .link { background: none; border: 0; color: var(--accent); padding: 2px 4px; border-radius: 4px; }
+  .link:disabled { color: var(--muted); cursor: default; }
+
+  /* Chips */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 0; background: var(--chip); padding: 5px 11px; border-radius: 14px; font-variant-numeric: tabular-nums; }
+  .chip.on { background: var(--accent); color: var(--accent-text); }
+  .custom-interval { display: none; align-items: center; gap: 6px; margin-top: 10px; }
+  .custom-interval.show { display: flex; }
+  input[type=number] {
+    font: inherit; color: inherit; background: var(--chip); border: 1px solid transparent; border-radius: 6px;
+    padding: 4px 6px; width: 64px; text-align: right; -webkit-user-select: text; user-select: text;
+  }
+  input[type=number]:focus { outline: none; border-color: var(--accent); }
+
+  /* Switch */
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch span { position: absolute; inset: 0; background: var(--track); border-radius: 11px; transition: background .2s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .2s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(16px); }
+
+  /* Schemes */
+  .lighting.off .body { opacity: .4; pointer-events: none; }
+  .schemes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .scheme { border: 2px solid transparent; background: var(--chip); border-radius: 10px; padding: 8px; text-align: left; }
+  .scheme.on { border-color: var(--accent); }
+  .scheme .swatch { height: 26px; border-radius: 6px; margin-bottom: 6px; }
+  .scheme .title { font-size: 12px; font-weight: 500; }
+  .seg { display: inline-flex; background: var(--chip); border-radius: 8px; padding: 2px; }
+  .seg button { border: 0; background: none; padding: 4px 12px; border-radius: 6px; }
+  .seg button.on { background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: none; margin: 0; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--track); }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; margin-top: -6px;
+    background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.3);
+  }
+  input[type=range].gradient::-webkit-slider-runnable-track { height: 14px; border-radius: 7px; }
+  input[type=range].gradient::-webkit-slider-thumb { margin-top: -2px; }
+  .slider-row { display: flex; align-items: center; gap: 12px; }
+  .slider-row .value { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .preview-box { background: var(--chip); border-radius: 10px; padding: 10px 12px; margin-top: 14px; }
+  .preview-box .title { font-weight: 500; }
+  .preview-box.idle .slider-row { opacity: .55; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+
+  /* Custom editor */
+  .editor { display: none; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
+  .editor.show { display: block; }
+  .stops { display: flex; flex-direction: column; gap: 6px; }
+  .stop { display: flex; align-items: center; gap: 8px; }
+  .stop .pct-input { display: flex; align-items: center; gap: 4px; }
+  input[type=color] { -webkit-appearance: none; appearance: none; border: 0; padding: 0; width: 44px; height: 26px; border-radius: 6px; background: none; cursor: pointer; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 1px solid rgba(0,0,0,.15); border-radius: 6px; }
+  .stop .hex { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; width: 64px; }
+  .stop .remove { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 4px 6px; border-radius: 4px; margin-left: auto; }
+  .stop .remove:hover { color: #e5484d; }
+  .stop .remove:disabled { visibility: hidden; }
+  .editor-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; flex-wrap: wrap; gap: 6px; }
+  .preview-strip { height: 18px; border-radius: 9px; margin: 8px 0 12px; position: relative; }
+  .preview-strip i { position: absolute; top: -3px; width: 2px; height: 24px; background: var(--text); opacity: .5; border-radius: 1px; transform: translateX(-1px); }
+  footer { text-align: center; color: var(--muted); font-size: 11px; padding: 4px 0 2px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="hero">
+      <div class="info">
+        <div class="name" id="mouse">—</div>
+        <div class="sub" id="dock"></div>
+      </div>
+      <div class="pct" id="pct">--</div>
+    </div>
+    <div class="bar"><div id="bar"></div></div>
+    <div class="meta">
+      <span class="sub" id="updated"></span>
+      <button class="link" id="refresh"></button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-head"><h2 data-t="interval"></h2></div>
+    <div class="chips" id="intervals"></div>
+    <div class="custom-interval" id="custom-interval">
+      <input type="number" id="custom-minutes" min="1" max="1440" step="1">
+      <span class="sub" data-t="minutes_range"></span>
+    </div>
+  </div>
+
+  <div class="card lighting" id="lighting">
+    <div class="section-head">
+      <div><h2 data-t="lighting"></h2><div class="sub" data-t="lighting_hint"></div></div>
+      <label class="switch"><input type="checkbox" id="light-on"><span></span></label>
+    </div>
+    <div class="body">
+      <div class="schemes" id="schemes"></div>
+
+      <div class="label" data-t="transition"></div>
+      <div class="seg" id="smooth">
+        <button data-v="1" data-t="smooth"></button><button data-v="0" data-t="stepped"></button>
+      </div>
+
+      <div class="label" data-t="brightness"></div>
+      <div class="slider-row">
+        <input type="range" id="brightness" min="5" max="100" step="1">
+        <span class="value" id="brightness-v"></span>
+      </div>
+
+      <div class="preview-box">
+        <div class="row">
+          <div><div class="title" data-t="preview"></div><div class="sub" data-t="preview_hint"></div></div>
+          <label class="switch"><input type="checkbox" id="preview-on"><span></span></label>
+        </div>
+        <div class="slider-row" style="margin-top:10px">
+          <input type="range" class="gradient" id="preview" min="0" max="100" step="1" value="100">
+          <span class="value" id="preview-v"></span>
+          <span class="dot" id="preview-dot"></span>
+        </div>
+      </div>
+
+      <div class="editor" id="editor">
+        <div class="label" data-t="custom_title"></div>
+        <div class="preview-strip" id="strip"></div>
+        <div class="stops" id="stops"></div>
+        <div class="editor-actions">
+          <button class="link" id="add-stop" data-t="add_stop"></button>
+          <span class="sub"><span data-t="start_from"></span> <span id="copy-from"></span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <h2 data-t="autostart"></h2>
+      <label class="switch"><input type="checkbox" id="autostart"><span></span></label>
+    </div>
+  </div>
+
+  <footer id="footer"></footer>
+
+<script>
+"use strict";
+const T = {
+  en: {
+    interval: "Refresh interval", minutes_range: "minutes (1–1440)", custom: "Custom",
+    lighting: "Dock lighting", lighting_hint: "Show the battery level on the dock's light ring",
+    transition: "Transition", smooth: "Smooth", stepped: "Stepped", brightness: "Brightness",
+    preview: "Preview mode", preview_hint: "The dock shows the colour of the level below until you turn this off or close the window", custom_title: "Colour stops", add_stop: "+ Add stop",
+    start_from: "Start from:", autostart: "Launch at login", refresh: "Refresh now",
+    refreshing: "Refreshing…", updated: "Updated", charging: "Charging", via: "via",
+    no_dock: "Dock not connected", no_dock_sub: "Plug in a Mouse Dock Pro or Mouse Dock V2 Pro",
+    offline: "Mouse off or out of range", error: "Could not read the dock",
+    classic: "Classic", aurora: "Aurora", ember: "Ember", custom_scheme: "Custom", min: "min",
+    remove: "Remove",
+  },
+  zh: {
+    interval: "刷新间隔", minutes_range: "分钟（1–1440）", custom: "自定义",
+    lighting: "底座灯光", lighting_hint: "用底座灯环的颜色显示鼠标电量",
+    transition: "过渡方式", smooth: "平滑渐变", stepped: "分段", brightness: "亮度",
+    preview: "预览模式", preview_hint: "开启后底座固定显示下方所选电量的颜色，关闭开关或关闭窗口后恢复按实际电量显示", custom_title: "色点", add_stop: "+ 添加色点",
+    start_from: "从预设开始：", autostart: "开机自启", refresh: "立即刷新",
+    refreshing: "刷新中…", updated: "更新于", charging: "充电中", via: "通过",
+    no_dock: "未检测到底座", no_dock_sub: "请连接 Mouse Dock Pro 或 Mouse Dock V2 Pro",
+    offline: "鼠标已关机或不在范围内", error: "读取底座失败",
+    classic: "经典", aurora: "极光", ember: "余烬", custom_scheme: "自定义", min: "分钟",
+    remove: "删除",
+  },
+};
+const PRESET_MINUTES = [1, 2, 3, 5, 10, 15, 20, 30];
+const MAX_STOPS = 8;
+let S = null;            // { config, presets, autostart, lang, version }
+let reading = null;
+let t = T.en;
+const $ = (id) => document.getElementById(id);
+const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+
+// ---- Colour maths: mirror of src/color.rs so previews match the dock exactly. ----
+const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgbToHex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+const toLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+const toSrgb = (c) => { c = Math.min(1, Math.max(0, c)); const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; return Math.round(s * 255); };
+function toOklab(rgb) {
+  const [r, g, b] = rgb.map(toLin);
+  const l = Math.cbrt(0.41222147 * r + 0.53633255 * g + 0.051445995 * b);
+  const m = Math.cbrt(0.2119035 * r + 0.6806995 * g + 0.10739696 * b);
+  const s = Math.cbrt(0.08830246 * r + 0.28171885 * g + 0.6299787 * b);
+  return [0.21045426 * l + 0.7936178 * m - 0.004072047 * s,
+          1.9779985 * l - 2.4285922 * m + 0.4505937 * s,
+          0.025904037 * l + 0.78277177 * m - 0.80867577 * s];
+}
+function fromOklab([L, a, b]) {
+  const l = Math.pow(L + 0.39633778 * a + 0.21580376 * b, 3);
+  const m = Math.pow(L - 0.105561346 * a - 0.06385417 * b, 3);
+  const s = Math.pow(L - 0.08948418 * a - 1.2914855 * b, 3);
+  return [toSrgb(4.0767417 * l - 3.3077116 * m + 0.23096994 * s),
+          toSrgb(-1.268438 * l + 2.6097574 * m - 0.34131938 * s),
+          toSrgb(-0.0041960863 * l - 0.7034186 * m + 1.7076147 * s)];
+}
+function colorAt(stops, pct, smooth) {
+  const st = [...stops].sort((a, b) => a.percent - b.percent);
+  if (pct <= st[0].percent) return hexToRgb(st[0].color);
+  if (!smooth) { let c = st[0]; for (const s of st) if (s.percent <= pct) c = s; return hexToRgb(c.color); }
+  for (let i = 0; i < st.length - 1; i++) {
+    const a = st[i], b = st[i + 1];
+    if (pct <= b.percent) {
+      const k = (pct - a.percent) / Math.max(1, b.percent - a.percent);
+      const la = toOklab(hexToRgb(a.color)), lb = toOklab(hexToRgb(b.color));
+      return fromOklab([0, 1, 2].map((i) => la[i] + (lb[i] - la[i]) * k));
+    }
+  }
+  return hexToRgb(st[st.length - 1].color);
+}
+function gradientCss(stops, smooth) {
+  const parts = [];
+  if (smooth) {
+    for (let p = 0; p <= 100; p += 5) parts.push(`${rgbToHex(colorAt(stops, p, true))} ${p}%`);
+  } else {
+    const st = [...stops].sort((a, b) => a.percent - b.percent);
+    st.forEach((s, i) => {
+      const end = i + 1 < st.length ? st[i + 1].percent : 100;
+      parts.push(`${s.color} ${i === 0 ? 0 : s.percent}%`, `${s.color} ${end}%`);
+    });
+  }
+  return `linear-gradient(90deg, ${parts.join(", ")})`;
+}
+
+// ---- State helpers ----
+const L = () => S.config.light;
+function stops() {
+  const p = S.presets.find((p) => p.id === L().scheme);
+  return p ? p.stops : L().custom;
+}
+let saveTimer = null;
+function save(delay = 0) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { send({ t: "config", config: S.config }); previewSend(); }, delay);
+}
+
+// ---- Rendering ----
+function renderStatus() {
+  if (!S || !reading) return;
+  const r = reading;
+  const bar = $("bar");
+  $("pct").style.color = "";
+  if (r.state === "mouse") {
+    $("mouse").innerHTML = "";
+    $("mouse").textContent = r.mouse;
+    if (r.charging) {
+      const b = document.createElement("span"); b.className = "badge"; b.textContent = "⚡ " + t.charging;
+      $("mouse").appendChild(b);
+    }
+    $("dock").textContent = `${t.via} ${r.dock}`;
+    $("pct").textContent = r.percent + "%";
+    const c = rgbToHex(colorAt(stops(), r.percent, L().smooth));
+    bar.style.width = r.percent + "%"; bar.style.background = c;
+  } else {
+    $("pct").textContent = "--";
+    bar.style.width = "0";
+    if (r.state === "no_dock") { $("mouse").textContent = t.no_dock; $("dock").textContent = t.no_dock_sub; }
+    else if (r.state === "mouse_offline") { $("mouse").textContent = r.mouse || t.offline; $("dock").textContent = (r.mouse ? t.offline + " · " : "") + `${t.via} ${r.dock}`; }
+    else { $("mouse").textContent = t.error; $("dock").textContent = r.message || ""; }
+  }
+  $("updated").textContent = r.updated ? `${t.updated} ${r.updated}` : "";
+  $("refresh").disabled = false;
+  $("refresh").textContent = t.refresh;
+}
+
+function renderIntervals() {
+  const box = $("intervals"); box.innerHTML = "";
+  const n = S.config.interval_minutes;
+  const isCustom = !PRESET_MINUTES.includes(n) || customOpen;
+  for (const m of PRESET_MINUTES) {
+    const b = document.createElement("button");
+    b.className = "chip" + (m === n && !customOpen ? " on" : "");
+    b.textContent = `${m} ${t.min}`;
+    b.onclick = () => { customOpen = false; S.config.interval_minutes = m; renderIntervals(); save(); };
+    box.appendChild(b);
+  }
+  const c = document.createElement("button");
+  c.className = "chip" + (isCustom ? " on" : "");
+  c.textContent = isCustom && !PRESET_MINUTES.includes(n) ? `${t.custom} · ${n} ${t.min}` : t.custom;
+  c.onclick = () => { customOpen = true; renderIntervals(); $("custom-minutes").focus(); $("custom-minutes").select(); };
+  box.appendChild(c);
+  $("custom-interval").classList.toggle("show", isCustom);
+  if (document.activeElement !== $("custom-minutes")) $("custom-minutes").value = n;
+}
+let customOpen = false;
+
+function renderLighting() {
+  const l = L();
+  $("lighting").classList.toggle("off", !S.config.dock_light_sync);
+  $("light-on").checked = S.config.dock_light_sync;
+
+  const box = $("schemes"); box.innerHTML = "";
+  const all = [...S.presets.map((p) => ({ id: p.id, stops: p.stops, name: t[p.id] || p.id })),
+               { id: "custom", stops: l.custom, name: t.custom_scheme }];
+  for (const s of all) {
+    const b = document.createElement("button");
+    b.className = "scheme" + (l.scheme === s.id ? " on" : "");
+    b.innerHTML = `<div class="swatch"></div><div class="title"></div>`;
+    b.querySelector(".swatch").style.background = gradientCss(s.stops, l.smooth);
+    b.querySelector(".title").textContent = s.name;
+    b.onclick = () => { l.scheme = s.id; renderLighting(); renderStatus(); save(); };
+    box.appendChild(b);
+  }
+
+  for (const b of $("smooth").children) b.classList.toggle("on", (b.dataset.v === "1") === l.smooth);
+  $("brightness").value = l.brightness;
+  $("brightness-v").textContent = l.brightness + "%";
+  updatePreviewTrack();
+  updatePreviewDot();
+  $("preview").closest(".preview-box").classList.toggle("idle", !$("preview-on").checked);
+
+  $("editor").classList.toggle("show", l.scheme === "custom");
+  if (l.scheme === "custom") renderEditor();
+}
+
+function updatePreviewTrack() {
+  // Inline style on the pseudo-element is not possible; inject a rule instead.
+  let el = $("dyn-style");
+  if (!el) { el = document.createElement("style"); el.id = "dyn-style"; document.head.appendChild(el); }
+  el.textContent = `#preview::-webkit-slider-runnable-track { background: ${gradientCss(stops(), L().smooth)}; }`;
+}
+function updatePreviewDot() {
+  const p = +$("preview").value;
+  $("preview-v").textContent = p + "%";
+  $("preview-dot").style.background = rgbToHex(colorAt(stops(), p, L().smooth));
+}
+
+function renderEditor() {
+  const l = L();
+  $("strip").style.background = gradientCss(l.custom, l.smooth);
+  $("strip").innerHTML = l.custom.map((s) => `<i style="left:${s.percent}%"></i>`).join("");
+  const box = $("stops"); box.innerHTML = "";
+  l.custom.forEach((s, i) => {
+    const row = document.createElement("div"); row.className = "stop";
+    row.innerHTML = `<input type="color"><span class="hex"></span>
+      <span class="pct-input"><input type="number" min="0" max="100" step="1"><span class="sub">%</span></span>
+      <button class="remove">×</button>`;
+    const [color, pct] = row.querySelectorAll("input");
+    color.value = s.color; row.querySelector(".hex").textContent = s.color.toUpperCase();
+    pct.value = s.percent;
+    color.oninput = () => { s.color = color.value; row.querySelector(".hex").textContent = s.color.toUpperCase(); refreshSwatches(); save(150); };
+    pct.oninput = () => { const v = Math.round(+pct.value); if (pct.value !== "" && v >= 0 && v <= 100) { s.percent = v; refreshSwatches(); save(400); } };
+    pct.onblur = () => { sortStops(); renderLighting(); };
+    const rm = row.querySelector(".remove"); rm.title = t.remove;
+    rm.disabled = l.custom.length <= 2;
+    rm.onclick = () => { l.custom.splice(i, 1); renderLighting(); renderStatus(); save(); };
+    box.appendChild(row);
+  });
+  $("add-stop").disabled = l.custom.length >= MAX_STOPS;
+  const cf = $("copy-from"); cf.innerHTML = "";
+  for (const p of S.presets) {
+    const b = document.createElement("button"); b.className = "link"; b.textContent = t[p.id] || p.id;
+    b.onclick = () => { l.custom = p.stops.map((s) => ({ ...s })); renderLighting(); renderStatus(); save(); };
+    cf.appendChild(b);
+  }
+}
+
+function sortStops() {
+  const l = L();
+  l.custom.sort((a, b) => a.percent - b.percent);
+  l.custom = l.custom.filter((s, i, a) => i === 0 || s.percent !== a[i - 1].percent);
+}
+
+// Refresh every gradient without rebuilding the editor (keeps focus while typing).
+function refreshSwatches() {
+  const l = L();
+  const cards = $("schemes").children;
+  cards[cards.length - 1].querySelector(".swatch").style.background = gradientCss(l.custom, l.smooth);
+  $("strip").style.background = gradientCss(l.custom, l.smooth);
+  $("strip").innerHTML = l.custom.map((s) => `<i style="left:${s.percent}%"></i>`).join("");
+  updatePreviewTrack(); updatePreviewDot(); renderStatus();
+}
+
+function renderAll() {
+  t = T[S.lang] || T.en;
+  document.documentElement.lang = S.lang === "zh" ? "zh-CN" : "en";
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t[el.dataset.t];
+  $("autostart").checked = S.autostart;
+  $("footer").textContent = `DockBat ${S.version}`;
+  renderIntervals(); renderLighting(); renderStatus();
+}
+
+// ---- Events ----
+$("refresh").onclick = () => { $("refresh").disabled = true; $("refresh").textContent = t.refreshing; send({ t: "refresh" }); };
+$("custom-minutes").oninput = () => {
+  const v = Math.round(+$("custom-minutes").value);
+  if (v >= 1 && v <= 1440) { S.config.interval_minutes = v; save(500); }
+};
+$("custom-minutes").onblur = () => { customOpen = !PRESET_MINUTES.includes(S.config.interval_minutes); renderIntervals(); };
+$("light-on").onchange = () => {
+  S.config.dock_light_sync = $("light-on").checked;
+  if (!S.config.dock_light_sync && $("preview-on").checked) setPreview(false);
+  renderLighting(); save();
+};
+for (const b of $("smooth").children) b.onclick = () => { L().smooth = b.dataset.v === "1"; renderLighting(); renderStatus(); save(); };
+$("brightness").oninput = () => { L().brightness = +$("brightness").value; $("brightness-v").textContent = L().brightness + "%"; save(200); };
+$("add-stop").onclick = () => {
+  const l = L();
+  // Put the new stop in the widest gap, coloured as the gradient already is there.
+  const st = [...l.custom].sort((a, b) => a.percent - b.percent);
+  let at = 50, gap = -1;
+  const edges = [{ percent: 0 }, ...st, { percent: 100 }];
+  for (let i = 0; i < edges.length - 1; i++) {
+    const g = edges[i + 1].percent - edges[i].percent;
+    if (g > gap) { gap = g; at = Math.round((edges[i].percent + edges[i + 1].percent) / 2); }
+  }
+  if (st.some((s) => s.percent === at)) return;
+  l.custom.push({ percent: at, color: rgbToHex(colorAt(st, at, true)) });
+  sortStops(); renderLighting(); save();
+};
+$("autostart").onchange = () => send({ t: "autostart", on: $("autostart").checked });
+
+// Preview mode: while on, the dock keeps the colour of the slider's level.
+let lastPreview = 0, previewPending = null;
+function previewSend() {
+  clearTimeout(previewPending);
+  if (!$("preview-on").checked) return;
+  const wait = 80 - (Date.now() - lastPreview);
+  if (wait > 0) { previewPending = setTimeout(previewSend, wait); return; }
+  lastPreview = Date.now();
+  send({ t: "preview", percent: +$("preview").value });
+}
+function setPreview(on) {
+  $("preview-on").checked = on;
+  $("preview").closest(".preview-box").classList.toggle("idle", !on);
+  if (on) previewSend(); else { clearTimeout(previewPending); send({ t: "preview", percent: null }); }
+}
+$("preview-on").onchange = () => setPreview($("preview-on").checked);
+$("preview").oninput = () => {
+  updatePreviewDot();
+  // Dragging the slider is a clear sign the user wants to see it on the dock.
+  if (!$("preview-on").checked) setPreview(true); else previewSend();
+};
+
+// ---- Called from Rust ----
+window.dockbat = {
+  state(s) { S = s; renderAll(); },
+  reading(r) { reading = r; renderStatus(); },
+  autostart(on) { if (S) { S.autostart = on; $("autostart").checked = on; } },
+};
+send({ t: "ready" });
+</script>
+</body>
+</html>

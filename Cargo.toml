@@ -1,0 +1,29 @@
+[package]
+name = "dockbat"
+version = "0.1.0"
+edition = "2024"
+description = "Tray battery indicator for mice paired with a Razer Mouse Dock Pro, no Synapse needed"
+license = "MIT"
+readme = "README.en.md"
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+dirs = "7.0.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sys-locale = "0.3.2"
+tao = "0.38.0"
+tray-icon = "0.27.0"
+wry = "0.58.2"
+
+[build-dependencies]
+cc = "1.12.0"
+
+[target."cfg(windows)".dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
