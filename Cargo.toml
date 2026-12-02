@@ -1,6 +1,6 @@
 [package]
 name = "halodock"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 description = "Battery level and RGB lighting for mice on a Razer Mouse Dock Pro, without Synapse"
 license = "MIT"
