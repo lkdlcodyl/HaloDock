@@ -152,7 +152,15 @@ pub fn raw_to_percent(raw: u8) -> u8 {
 /// can be refreshed as often as needed; after a power cycle the dock shows its saved effect
 /// until the next refresh. The dock applies the colour of the *previous* static command, so
 /// it is sent twice.
+///
+/// The ring's own brightness is set to full first (command 0x0F/0x04, also not stored): the
+/// dock keeps a saved brightness, and if Synapse left it at 0 the ring stays dark whatever
+/// colour is sent. Dimming is done on the colour instead (see `Rgb::to_led`).
 pub fn set_dock_color(t: &mut dyn Transport, rgb: [u8; 3]) -> Result<()> {
+    // store=0, led=0, brightness
+    if let Reply::Unavailable = command(t, TID_DOCK, 0x0F, 0x04, 0x03, &[0x00, 0x00, 0xFF])? {
+        return Err(Error("dock rejected the brightness command".into()));
+    }
     // store=0, led=0, effect=static(1), 0, 0, colour count=1, r, g, b
     let args = [0x00, 0x00, 0x01, 0x00, 0x00, 0x01, rgb[0], rgb[1], rgb[2]];
     for _ in 0..2 {
