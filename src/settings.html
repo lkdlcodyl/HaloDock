@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DockBat</title>
+<title>Halo Dock</title>
 <style>
   :root {
     --bg: #f4f4f6; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8;
-    --accent: #2f7cf6; --accent-text: #ffffff; --chip: #ececf0; --track: #e5e5ea;
+    --accent: #5b6cff; --accent-text: #ffffff; --chip: #ececf0; --track: #e5e5ea;
     --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.04);
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #161618; --card: #222225; --text: #f2f2f4; --muted: #9a9aa2; --line: #34343a;
-      --accent: #4b8ffa; --chip: #2e2e33; --track: #3a3a40;
+      --accent: #7c88ff; --chip: #2e2e33; --track: #3a3a40;
       --shadow: 0 1px 2px rgba(0,0,0,.3);
       color-scheme: dark;
     }
@@ -32,15 +32,24 @@
   .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .label { color: var(--muted); font-size: 12px; margin: 14px 0 6px; }
 
-  /* Status */
-  .hero { display: flex; align-items: center; gap: 16px; }
+  /* Header and status */
+  .app-head { display: flex; align-items: center; gap: 10px; margin: 2px 2px 14px; font-size: 15px; font-weight: 600; letter-spacing: -0.1px; }
+  .app-head svg { width: 26px; height: 26px; flex: none; }
+  .hero { display: flex; align-items: center; gap: 18px; }
+  .gauge { position: relative; width: 96px; height: 96px; flex: none; }
+  .gauge svg { width: 100%; height: 100%; display: block; }
+  .gauge .track { stroke: var(--track); }
+  .gauge .lit { transition: stroke-dasharray .5s ease; }
+  .gauge .num.low { color: #ff3b30; }
+  .gauge .num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 24px; font-weight: 600; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+  .gauge .num small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 1px; margin-top: 5px; }
+  .gauge .bolt { position: absolute; left: 50%; bottom: 2px; width: 14px; height: 14px; margin-left: -7px; fill: #7c88ff; display: none; }
+  .gauge.charging .bolt { display: block; }
   .hero .info { flex: 1; min-width: 0; }
   .hero .name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hero .pct { font-size: 34px; font-weight: 600; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
-  .bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; margin-top: 10px; }
-  .bar > div { height: 100%; border-radius: 4px; width: 0; transition: width .4s, background .4s; }
-  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--chip); color: var(--muted); margin-left: 6px; vertical-align: 2px; }
-  .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--chip); color: var(--muted); margin-left: 6px; vertical-align: 2px; font-weight: 500; }
+  .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 8px; }
 
   button { font: inherit; color: inherit; cursor: pointer; }
   .link { background: none; border: 0; color: var(--accent); padding: 2px 4px; border-radius: 4px; }
@@ -124,18 +133,46 @@
 </style>
 </head>
 <body>
-  <div class="card">
-    <div class="hero">
-      <div class="info">
-        <div class="name" id="mouse">—</div>
-        <div class="sub" id="dock"></div>
-      </div>
-      <div class="pct" id="pct">--</div>
+  <header class="app-head">
+    <svg viewBox="92 92 840 840" aria-hidden="true">
+      <defs>
+        <linearGradient id="hd-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#272A35"/><stop offset="1" stop-color="#0D0E13"/></linearGradient>
+        <linearGradient id="hd-brand" x1="0.15" y1="0.1" x2="0.9" y2="0.9"><stop offset="0" stop-color="#22D3EE"/><stop offset="0.45" stop-color="#5B6CFF"/><stop offset="1" stop-color="#D946EF"/></linearGradient>
+      </defs>
+      <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#hd-tile)"/>
+      <circle cx="512" cy="512" r="262" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="58" stroke-linecap="round" stroke-dasharray="1371.9 1646.2" transform="rotate(120 512 512)"/>
+      <circle cx="512" cy="512" r="262" fill="none" stroke="url(#hd-brand)" stroke-width="58" stroke-linecap="round" stroke-dasharray="1097.5 1646.2" transform="rotate(120 512 512)"/>
+      <rect x="434" y="364" width="156" height="256" rx="78" fill="none" stroke="#F4F5FA" stroke-width="32"/>
+      <line x1="512" y1="406" x2="512" y2="458" stroke="#F4F5FA" stroke-width="32" stroke-linecap="round"/>
+    </svg>
+    <span>Halo Dock</span>
+  </header>
+
+  <div class="card hero">
+    <div class="gauge" id="gauge">
+      <!-- Same ring as the app and tray icons: 300 degrees, open at the bottom. r=44, C=276.5, track 230.4. -->
+      <svg viewBox="0 0 100 100">
+        <defs>
+          <!-- The app icon's gradient along the ring: magenta at the start, cyan at the end. -->
+          <linearGradient id="gauge-brand" x1="0" y1="0.5" x2="1" y2="0.5">
+            <stop offset="0" stop-color="#D946EF"/><stop offset="0.5" stop-color="#5B6CFF"/><stop offset="1" stop-color="#22D3EE"/>
+          </linearGradient>
+        </defs>
+        <circle class="track" cx="50" cy="50" r="44" fill="none" stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="230.4 276.5" transform="rotate(120 50 50)"/>
+        <circle class="lit" id="gauge-lit" cx="50" cy="50" r="44" fill="none" stroke="url(#gauge-brand)" stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="0 276.5" transform="rotate(120 50 50)"/>
+      </svg>
+      <div class="num"><span id="pct">--</span><small id="pct-unit">%</small></div>
+      <svg class="bolt" viewBox="0 0 1 1"><path d="M.62 0 .12.56h.34L.34 1 .88.4H.54L.76 0z"/></svg>
     </div>
-    <div class="bar"><div id="bar"></div></div>
-    <div class="meta">
-      <span class="sub" id="updated"></span>
-      <button class="link" id="refresh"></button>
+    <div class="info">
+      <div class="name" id="mouse">—</div>
+      <div class="sub" id="dock"></div>
+      <div class="meta">
+        <span class="sub" id="updated"></span>
+        <button class="link" id="refresh"></button>
+      </div>
     </div>
   </div>
 
@@ -244,7 +281,7 @@
 const T = {
   en: {
     interval: "Refresh interval", minutes_range: "minutes (1–1440)", custom: "Custom",
-    lighting: "Dock lighting", lighting_hint: "Off: DockBat leaves the dock lighting as it is",
+    lighting: "Dock lighting", lighting_hint: "Off: Halo Dock leaves the dock lighting as it is",
     transition: "Transition", smooth: "Smooth", stepped: "Stepped", brightness: "Brightness",
     preview: "Preview mode", preview_hint: "The dock shows the colour of the level below until you turn this off or close the window", custom_title: "Colour stops", add_stop: "+ Add stop",
     start_from: "Start from:", autostart: "Launch at login", refresh: "Refresh now",
@@ -253,8 +290,8 @@ const T = {
     offline: "Mouse off or out of range", error: "Could not read the dock",
     classic: "Classic", aurora: "Aurora", ember: "Ember", custom_scheme: "Custom", min: "min",
     remove: "Remove",
-    mouse_light: "Mouse lighting", ml_hint_off: "Off: DockBat leaves the mouse lighting as it is",
-    ml_hint_on: "Saved in the mouse, so it stays when DockBat is closed",
+    mouse_light: "Mouse lighting", ml_hint_off: "Off: Halo Dock leaves the mouse lighting as it is",
+    ml_hint_on: "Saved in the mouse, so it stays when Halo Dock is closed",
     ml_hint_offline: "Applied when the mouse is next switched on",
     zones_all: "All zones", zones_each: "Each zone", effect: "Effect", color: "Colour",
     duration: "Glow duration", follow: "Follow battery level",
@@ -271,7 +308,7 @@ const T = {
   },
   zh: {
     interval: "刷新间隔", minutes_range: "分钟（1–1440）", custom: "自定义",
-    lighting: "底座灯光", lighting_hint: "关闭时 DockBat 不改动底座现有灯光",
+    lighting: "底座灯光", lighting_hint: "关闭时 Halo Dock 不改动底座现有灯光",
     transition: "过渡方式", smooth: "平滑渐变", stepped: "分段", brightness: "亮度",
     preview: "预览模式", preview_hint: "开启后底座固定显示下方所选电量的颜色，关闭开关或关闭窗口后恢复按实际电量显示", custom_title: "色点", add_stop: "+ 添加色点",
     start_from: "从预设开始：", autostart: "开机自启", refresh: "立即刷新",
@@ -280,8 +317,8 @@ const T = {
     offline: "鼠标已关机或不在范围内", error: "读取底座失败",
     classic: "经典", aurora: "极光", ember: "余烬", custom_scheme: "自定义", min: "分钟",
     remove: "删除",
-    mouse_light: "鼠标灯光", ml_hint_off: "关闭时 DockBat 不改动鼠标现有灯光",
-    ml_hint_on: "设置会保存到鼠标里，关掉 DockBat 也保持",
+    mouse_light: "鼠标灯光", ml_hint_off: "关闭时 Halo Dock 不改动鼠标现有灯光",
+    ml_hint_on: "设置会保存到鼠标里，关掉 Halo Dock 也保持",
     ml_hint_offline: "鼠标下次开机后应用",
     zones_all: "全部灯区", zones_each: "分别设置", effect: "效果", color: "颜色",
     duration: "亮起时长", follow: "跟随电量变色",
@@ -370,23 +407,24 @@ function save(delay = 0) {
 // ---- Rendering ----
 function renderStatus() {
   if (!S || !reading) return;
-  const r = reading;
-  const bar = $("bar");
-  $("pct").style.color = "";
-  if (r.state === "mouse") {
+  const r = reading, lit = $("gauge-lit"), on = r.state === "mouse";
+  $("gauge").classList.toggle("charging", on && r.charging);
+  $("pct-unit").style.display = on ? "" : "none";
+  document.querySelector("#gauge .num").classList.toggle("low", on && r.percent < 20);
+  if (on) {
     $("mouse").innerHTML = "";
     $("mouse").textContent = r.mouse;
     if (r.charging) {
-      const b = document.createElement("span"); b.className = "badge"; b.textContent = "⚡ " + t.charging;
+      const b = document.createElement("span"); b.className = "badge"; b.textContent = t.charging;
       $("mouse").appendChild(b);
     }
     $("dock").textContent = `${t.via} ${r.dock}`;
-    $("pct").textContent = r.percent + "%";
-    const c = rgbToHex(colorAt(stops(), r.percent, L().smooth));
-    bar.style.width = r.percent + "%"; bar.style.background = c;
+    $("pct").textContent = r.percent;
+    lit.setAttribute("stroke-dasharray", `${(230.4 * r.percent / 100).toFixed(1)} 276.5`);
+    lit.style.visibility = r.percent > 0 ? "" : "hidden";   // a round cap would leave a dot at 0
   } else {
     $("pct").textContent = "--";
-    bar.style.width = "0";
+    lit.style.visibility = "hidden";
     if (r.state === "no_dock") { $("mouse").textContent = t.no_dock; $("dock").textContent = t.no_dock_sub; }
     else if (r.state === "mouse_offline") { $("mouse").textContent = r.mouse || t.offline; $("dock").textContent = (r.mouse ? t.offline + " · " : "") + `${t.via} ${r.dock}`; }
     else { $("mouse").textContent = t.error; $("dock").textContent = r.message || ""; }
@@ -515,7 +553,7 @@ function renderAll() {
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t[el.dataset.t];
   $("autostart").checked = S.autostart;
   $("tray-percent").checked = S.config.tray_percent;
-  $("footer").textContent = `DockBat ${S.version}`;
+  $("footer").textContent = `Halo Dock ${S.version}`;
   renderIntervals(); renderLighting(); renderMouse(); renderStatus();
 }
 
@@ -633,13 +671,17 @@ function zoneCfg() {
   if (!m.zones[mlZone]) m.zones[mlZone] = { ...m.all };
   return m.zones[mlZone];
 }
+function renderMouseHint() {
+  if (!S) return;
+  $("ml-hint").textContent = !M().enabled ? t.ml_hint_off
+    : (reading && reading.state === "mouse") ? t.ml_hint_on : t.ml_hint_offline;
+}
 function renderMouse() {
   if (!S) return;
   const m = M(), zones = zonesNow();
   $("mouse-light").classList.toggle("off", !m.enabled);
   $("ml-on").checked = m.enabled;
-  $("ml-hint").textContent = !m.enabled ? t.ml_hint_off
-    : (reading && reading.state === "mouse") ? t.ml_hint_on : t.ml_hint_offline;
+  renderMouseHint();
   $("ml-scope").classList.toggle("hidden", !zones.length || m.follow_battery);
   for (const b of $("ml-per-zone").children) b.classList.toggle("on", (b.dataset.v === "1") === m.per_zone);
   const tabs = $("ml-zone-tabs"); tabs.innerHTML = "";
@@ -674,9 +716,16 @@ for (const b of $("dock-mode").children) b.onclick = () => {
 $("tray-percent").onchange = () => { S.config.tray_percent = $("tray-percent").checked; save(); };
 
 // ---- Called from Rust ----
-window.dockbat = {
+window.halodock = {
   state(s) { S = s; renderAll(); },
-  reading(r) { reading = r; renderStatus(); renderMouse(); },
+  reading(r) {
+    // Redrawing the mouse panel would replace an open colour picker (on Windows its popup
+    // closes), so only do it when what the panel depends on changed.
+    const key = (x) => JSON.stringify([x && x.state, x && x.zones]);
+    const changed = key(reading) !== key(r);
+    reading = r; renderStatus();
+    if (changed) renderMouse(); else renderMouseHint();
+  },
   autostart(on) { if (S) { S.autostart = on; $("autostart").checked = on; } },
 };
 send({ t: "ready" });

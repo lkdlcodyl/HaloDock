@@ -1,12 +1,14 @@
-# DockBat
+<p align="center"><img src="assets/icon-256.png" width="128" alt="Halo Dock icon"></p>
 
-[简体中文](README.md)
+<h1 align="center">Halo Dock</h1>
+
+<p align="center"><a href="README.md">简体中文</a></p>
 
 A tiny tray app that shows the battery level of a wireless mouse connected through a Razer Mouse Dock Pro or Mouse Dock V2 Pro, in the **macOS menu bar** or the **Windows notification area**. It can also colour the dock's light ring or the mouse lighting by battery level, or give them RGB effects of your choice.
 
 No Razer Synapse, no drivers.
 
-- One executable of about 1.4 MB; about 14 MB of memory (measured on macOS; about 29 MB once the settings window has been opened, as the system web view libraries stay loaded)
+- One executable of about 1.5 MB; about 14 MB of memory (measured on macOS; about 29 MB once the settings window has been opened, as the system web view libraries stay loaded)
 - Each reading is 2–3 USB commands; the app sleeps the rest of the time
 - **No permissions needed on macOS**: it never reads mouse input, it only sends USB control transfers to the dock
 
@@ -34,19 +36,19 @@ Mice (the models Razer lists as compatible with these docks; the id is the mouse
 
 A mouse that is not listed is still read, it is only shown as "Mouse XXXX". Test reports are welcome.
 
-> **Naga V3 Pro showing 100%**: after a full charge this mouse's firmware keeps reporting 100% for a long stretch of use (users report around 20 hours). Synapse shows the same value. DockBat shows whatever the mouse reports.
+> **Naga V3 Pro showing 100%**: after a full charge this mouse's firmware keeps reporting 100% for a long stretch of use (users report around 20 hours). Synapse shows the same value. Halo Dock shows whatever the mouse reports.
 
 ## Features
 
-- Battery level in the menu bar / tray, with ⚡ while charging (a bar under the digits on Windows); the number can be turned off, leaving just the icon
+- The menu bar / tray icon is a "halo" gauge: the lit part of the ring is the battery level, with a bolt while charging. The ring uses the app icon's RGB gradient with the number in the middle, turning red below 20% (on macOS the number is system text, following light and dark menu bars); the number can be turned off, leaving just the gauge
 - A settings window (menu → "Settings…") where every option applies as you click:
   - **Refresh interval**: 1 / 2 / 3 / 5 / 10 / 15 / 20 / 30 minutes, or any custom value from 1 to 1440
   - **Dock lighting**, in one of two modes:
     - **Battery colour**: three built-in schemes (Classic: green → yellow → orange → red; Aurora: cyan → blue → violet → magenta; Ember: warm white → amber → deep red) or your own 2–8 colour stops (level + colour); smooth (OKLab) or stepped transitions, brightness, and a **preview mode** that holds the colour of a chosen level while you pick a scheme
     - **Lighting effect**: static, breathing, two-colour breathing, random breathing, spectrum or off, with colour and brightness
-  - **Mouse lighting**: static, breathing, two-colour breathing, random breathing, spectrum, reactive or off, for all zones at once or per zone (Naga V3 Pro: scroll wheel, logo). Optionally **follow the battery level** (in the dock's scheme) and **switch off on low battery** (back on while charging). Saved in the mouse, so it stays when DockBat is not running
+  - **Mouse lighting**: static, breathing, two-colour breathing, random breathing, spectrum, reactive or off, for all zones at once or per zone (Naga V3 Pro: scroll wheel, logo). Optionally **follow the battery level** (in the dock's scheme) and **switch off on low battery** (back on while charging). Saved in the mouse, so it stays when Halo Dock is not running
   - **Launch at login**
-- With the dock or mouse lighting switched off in DockBat, their lighting is left exactly as it is
+- With the dock or mouse lighting switched off in Halo Dock, their lighting is left exactly as it is
 - Colours sent to the dock are gamma-corrected for LEDs, so the ring matches what you see on screen
 - Battery colours are not written to the devices' flash memory, so frequent updates cause no wear; after the dock loses power, the next refresh puts the colour back. Effects you choose are saved in the device once, 3 seconds after you stop adjusting
 - Retries every minute while the mouse is off or the dock is unplugged
@@ -56,12 +58,12 @@ A mouse that is not listed is still read, it is only shown as "Mouse XXXX". Test
 
 Download from [Releases](../../releases):
 
-- **macOS**: unzip and move `DockBat.app` to Applications. If Gatekeeper blocks the first launch, right-click → Open.
-- **Windows**: unzip and run `dockbat.exe`. The settings window uses the system's WebView2 runtime (preinstalled on Windows 10/11 in most cases).
+- **macOS**: unzip and move `HaloDock.app` to Applications. If Gatekeeper blocks the first launch, right-click → Open.
+- **Windows**: unzip and run `halodock.exe`. The settings window uses the system's WebView2 runtime (preinstalled on Windows 10/11 in most cases).
 
 **Quit Razer Synapse first**, otherwise both programs will drive the dock (and its lighting).
 
-Settings are stored in `~/Library/Application Support/DockBat/config.json` (macOS) or `%APPDATA%\DockBat\config.json` (Windows); there is normally no need to edit them by hand.
+Settings are stored in `~/Library/Application Support/HaloDock/config.json` (macOS) or `%APPDATA%\HaloDock\config.json` (Windows); there is normally no need to edit them by hand.
 
 ## Building
 
@@ -69,8 +71,8 @@ Requires stable [Rust](https://rustup.rs).
 
 ```bash
 cargo build --release             # current platform
-sh scripts/bundle-macos.sh        # universal target/DockBat.app
-./target/release/dockbat --once   # print one reading and exit, useful for bug reports
+sh scripts/bundle-macos.sh        # universal target/HaloDock.app
+./target/release/halodock --once   # print one reading and exit, useful for bug reports
 ```
 
 ## Protocol
@@ -88,6 +90,10 @@ See [`src/protocol.rs`](src/protocol.rs). The protocol details come from observi
 This is an independent open-source project. It is **not affiliated with, endorsed by or sponsored by Razer Inc.** Razer, Naga, Basilisk, Cobra, Mouse Dock Pro and Synapse are trademarks of Razer Inc., named here only to describe compatibility.
 
 The project contains and distributes no Razer software, firmware, icons or other assets. It sends lighting commands to the dock; use at your own risk.
+
+## Former name
+
+Before 0.3 the project was called DockBat. When upgrading, settings and launch at login carry over automatically.
 
 ## License
 

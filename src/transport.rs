@@ -41,17 +41,17 @@ mod imp {
     use std::ffi::c_void;
 
     unsafe extern "C" {
-        fn dockbat_usb_open(vid: u16, pid: u16) -> *mut c_void;
-        fn dockbat_usb_set_feature(h: *mut c_void, buf: *const u8, len: u16) -> i32;
-        fn dockbat_usb_get_feature(h: *mut c_void, buf: *mut u8, len: u16) -> i32;
-        fn dockbat_usb_close(h: *mut c_void);
+        fn halodock_usb_open(vid: u16, pid: u16) -> *mut c_void;
+        fn halodock_usb_set_feature(h: *mut c_void, buf: *const u8, len: u16) -> i32;
+        fn halodock_usb_get_feature(h: *mut c_void, buf: *mut u8, len: u16) -> i32;
+        fn halodock_usb_close(h: *mut c_void);
     }
 
     struct UsbDock(*mut c_void);
 
     impl Drop for UsbDock {
         fn drop(&mut self) {
-            unsafe { dockbat_usb_close(self.0) }
+            unsafe { halodock_usb_close(self.0) }
         }
     }
 
@@ -69,21 +69,21 @@ mod imp {
     impl Transport for UsbDock {
         fn set_feature(&mut self, report: &Report) -> Result<()> {
             check("SET_REPORT", unsafe {
-                dockbat_usb_set_feature(self.0, report.as_ptr(), REPORT_LEN as u16)
+                halodock_usb_set_feature(self.0, report.as_ptr(), REPORT_LEN as u16)
             })
         }
 
         fn get_feature(&mut self) -> Result<Report> {
             let mut buf = [0u8; REPORT_LEN];
             check("GET_REPORT", unsafe {
-                dockbat_usb_get_feature(self.0, buf.as_mut_ptr(), REPORT_LEN as u16)
+                halodock_usb_get_feature(self.0, buf.as_mut_ptr(), REPORT_LEN as u16)
             })?;
             Ok(buf)
         }
     }
 
     pub fn open(pid: u16) -> Result<Option<Box<dyn Transport>>> {
-        let h = unsafe { dockbat_usb_open(RAZER_VID, pid) };
+        let h = unsafe { halodock_usb_open(RAZER_VID, pid) };
         Ok(if h.is_null() {
             None
         } else {

@@ -52,7 +52,7 @@ impl LightTarget for DockTarget {
     }
 }
 
-/// `None` when DockBat leaves the mouse lighting alone.
+/// `None` when Halo Dock leaves the mouse lighting alone.
 pub fn mouse_target(config: &Config, percent: u8, charging: bool) -> Option<MouseTarget> {
     let m = &config.mouse_light;
     if !m.enabled {
@@ -69,7 +69,7 @@ pub fn mouse_target(config: &Config, percent: u8, charging: bool) -> Option<Mous
     )
 }
 
-/// `None` when DockBat leaves the dock lighting alone, or has nothing to show (battery mode
+/// `None` when Halo Dock leaves the dock lighting alone, or has nothing to show (battery mode
 /// with the mouse off). `previewing` is a level the settings page asked to show.
 pub fn dock_target(
     config: &Config,

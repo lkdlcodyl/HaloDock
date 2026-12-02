@@ -25,17 +25,17 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sh scripts/bundle-macos.sh
-          cd target && zip -qry DockBat-macos.zip DockBat.app
+          cd target && zip -qry HaloDock-macos.zip HaloDock.app
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: |
           cargo build --release
-          Compress-Archive -Path target/release/dockbat.exe -DestinationPath target/DockBat-windows.zip
+          Compress-Archive -Path target/release/halodock.exe -DestinationPath target/HaloDock-windows.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DockBat-${{ runner.os }}
-          path: target/DockBat-*.zip
+          name: HaloDock-${{ runner.os }}
+          path: target/HaloDock-*.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -49,4 +49,4 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: DockBat-*.zip
+          files: HaloDock-*.zip

@@ -19,7 +19,7 @@ static void set_int(CFMutableDictionaryRef dict, CFStringRef key, int value) {
 }
 
 // Returns an opaque device handle, or NULL when no matching device is attached.
-void *dockbat_usb_open(uint16_t vid, uint16_t pid) {
+void *halodock_usb_open(uint16_t vid, uint16_t pid) {
     CFMutableDictionaryRef match = IOServiceMatching(kIOUSBDeviceClassName);
     if (!match) return NULL;
     set_int(match, CFSTR(kUSBVendorID), vid);
@@ -58,16 +58,16 @@ static int32_t control(void *handle, uint8_t type, uint8_t request, void *buf, u
 }
 
 // Host-to-device, class, interface; HID SET_REPORT.
-int32_t dockbat_usb_set_feature(void *handle, const uint8_t *buf, uint16_t len) {
+int32_t halodock_usb_set_feature(void *handle, const uint8_t *buf, uint16_t len) {
     return control(handle, 0x21, 0x09, (void *)buf, len);
 }
 
 // Device-to-host, class, interface; HID GET_REPORT.
-int32_t dockbat_usb_get_feature(void *handle, uint8_t *buf, uint16_t len) {
+int32_t halodock_usb_get_feature(void *handle, uint8_t *buf, uint16_t len) {
     return control(handle, 0xA1, 0x01, buf, len);
 }
 
-void dockbat_usb_close(void *handle) {
+void halodock_usb_close(void *handle) {
     if (handle) {
         DevRef dev = (DevRef)handle;
         (*dev)->Release(dev);

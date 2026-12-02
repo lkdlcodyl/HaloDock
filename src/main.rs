@@ -1,5 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-//! DockBat: shows the battery level of a mouse paired with a Razer mouse dock in the menu bar
+//! Halo Dock: shows the battery level of a mouse paired with a Razer mouse dock in the menu bar
 //! (macOS) or the notification area (Windows), and optionally on the dock's light ring.
 
 mod color;
@@ -8,6 +8,8 @@ mod device;
 mod i18n;
 mod icon;
 mod lighting;
+#[cfg(target_os = "macos")]
+mod menu_bar;
 mod protocol;
 mod settings;
 mod system;
@@ -70,6 +72,7 @@ fn main() {
     }
 
     let config = Config::load();
+    system::migrate_autostart();
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -286,13 +289,20 @@ impl Ui {
 
         let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("DockBat");
+            .with_tooltip("Halo Dock");
         #[cfg(target_os = "macos")]
-        let builder = builder
-            .with_icon_templated(icon::mouse_template())
-            .with_title("…");
+        let builder = builder.with_icon(icon::menu_bar(None, false).icon_at(2.0));
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.with_icon(icon::number(None, [200, 200, 200], false));
+        let builder = builder.with_icon(
+            icon::tray(
+                system::tray_icon_size(),
+                None,
+                false,
+                false,
+                system::taskbar_is_dark(),
+            )
+            .icon(),
+        );
         let tray = builder.build().expect("failed to create tray icon");
 
         Self {
@@ -306,7 +316,7 @@ impl Ui {
     }
 
     fn show(&mut self, reading: &Result<Reading>, at: DateTime<Local>, config: &Config) {
-        let (line, short, percent, charging) = match reading {
+        let (line, percent, charging) = match reading {
             Ok(Reading::Mouse {
                 mouse,
                 percent,
@@ -318,42 +328,42 @@ impl Ui {
                 } else {
                     format!("{mouse}: {percent}%")
                 };
-                (
-                    line,
-                    format!("{}{percent}%", if *charging { "⚡" } else { "" }),
-                    Some(*percent),
-                    *charging,
-                )
+                (line, Some(*percent), *charging)
             }
             Ok(Reading::MouseOffline { mouse, .. }) => {
                 let line = format!("{} {}", mouse.as_deref().unwrap_or(""), i18n::mouse_off());
-                (line.trim().to_string(), "--".into(), None, false)
+                (line.trim().to_string(), None, false)
             }
-            Ok(Reading::NoDock) => (i18n::no_dock().into(), "--".into(), None, false),
-            Err(e) => (format!("{}: {e}", i18n::error()), "!".into(), None, false),
+            Ok(Reading::NoDock) => (i18n::no_dock().into(), None, false),
+            Err(e) => (format!("{}: {e}", i18n::error()), None, false),
         };
         self.status.set_text(&line);
         self.updated
             .set_text(format!("{} {}", i18n::updated(), at.format("%H:%M")));
-        let _ = self.tray.set_tooltip(Some(format!("DockBat — {line}")));
+        let _ = self.tray.set_tooltip(Some(format!("Halo Dock — {line}")));
 
-        // With the number turned off only the icon stays (it is the way into the menu); the
-        // tooltip and the menu still show the level.
+        // The icon is a gauge of the level with the number inside; the number can be turned
+        // off, the icon cannot (it is the way into the menu). The tooltip and the menu always
+        // show the level.
+        let number = config
+            .tray_percent
+            .then(|| percent.map_or_else(|| "--".into(), |p| p.to_string()));
+        let low = percent.is_some_and(|p| p < icon::LOW);
         #[cfg(target_os = "macos")]
         {
-            let _ = (percent, charging);
-            self.tray.set_title(config.tray_percent.then_some(short));
+            menu_bar::show(&self.tray, &icon::menu_bar(percent, charging), number, low);
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = short;
-            let icon = if config.tray_percent {
-                let color = percent.map_or([200, 200, 200], |p| config.light.color(p).0);
-                icon::number(percent, color, charging)
-            } else {
-                icon::mouse_plain()
-            };
-            let _ = self.tray.set_icon(Some(icon));
+            let _ = (low, config);
+            let img = icon::tray(
+                system::tray_icon_size(),
+                percent,
+                charging,
+                number.is_some(),
+                system::taskbar_is_dark(),
+            );
+            let _ = self.tray.set_icon(Some(img.icon()));
         }
     }
 }
@@ -364,7 +374,11 @@ impl Ui {
 fn app_menu() -> Menu {
     use tray_icon::menu::Submenu;
     let menu = Menu::new();
-    let app = Submenu::with_items("DockBat", true, &[&PredefinedMenuItem::close_window(None)]);
+    let app = Submenu::with_items(
+        "Halo Dock",
+        true,
+        &[&PredefinedMenuItem::close_window(None)],
+    );
     let edit = Submenu::with_items(
         "Edit",
         true,
@@ -393,6 +407,26 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
     let mut previewing: Option<u8> = None;
     let mut dock_light: Tracker<DockTarget> = Tracker::new("dock");
     let mut mouse_light: Tracker<MouseTarget> = Tracker::new("mouse");
+    // The latest reading, so lighting changes can be applied without reading the battery again.
+    let mut last: Option<Reading>;
+    // Applies the lighting for the latest reading again (after a settings change, or when
+    // pending settings are due to be saved).
+    let relight = |config: &Config,
+                   last: &Option<Reading>,
+                   previewing: Option<u8>,
+                   dock_light: &mut Tracker<DockTarget>,
+                   mouse_light: &mut Tracker<MouseTarget>| {
+        if let (Some(reading), Ok(Some(mut dock))) = (last, transport::open_dock()) {
+            apply_lighting(
+                dock.io.as_mut(),
+                config,
+                reading,
+                previewing,
+                dock_light,
+                mouse_light,
+            );
+        }
+    };
     loop {
         // Pick up edits made to the config file by hand.
         let now_mtime = Config::modified();
@@ -406,38 +440,24 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
         }
 
         let reading = device::read().map(|(reading, dock)| {
-            let Some(mut dock) = dock else {
-                // Whatever was on the ring is gone with the dock; send it again when it is back.
-                dock_light.forget();
-                mouse_light.forget();
-                return reading;
-            };
-            let io = dock.io.as_mut();
-            let percent = match &reading {
-                Reading::Mouse { percent, .. } => Some(*percent),
-                _ => None,
-            };
-            dock_light.update(
-                lighting::dock_target(&config, percent, previewing),
-                |t, store| lighting::apply_dock(io, t, store),
-            );
-            match &reading {
-                Reading::Mouse {
-                    pid,
-                    percent,
-                    charging,
-                    ..
-                } => {
-                    let zones = device::zones(*pid);
-                    mouse_light.update(
-                        lighting::mouse_target(&config, *percent, *charging),
-                        |t, store| lighting::apply_mouse(io, t, zones, store),
-                    );
+            match dock {
+                Some(mut dock) => apply_lighting(
+                    dock.io.as_mut(),
+                    &config,
+                    &reading,
+                    previewing,
+                    &mut dock_light,
+                    &mut mouse_light,
+                ),
+                None => {
+                    // Whatever was on the ring is gone with the dock; send it again when it is back.
+                    dock_light.forget();
+                    mouse_light.forget();
                 }
-                _ => mouse_light.forget(),
             }
             reading
         });
+        last = reading.as_ref().ok().cloned();
 
         let full = Duration::from_secs(u64::from(config.interval_minutes) * 60);
         let wait = if matches!(reading, Ok(Reading::Mouse { .. })) {
@@ -481,15 +501,71 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
                         break;
                     }
                 }
-                Ok(Cmd::Refresh) | Err(RecvTimeoutError::Timeout) => break,
+                Ok(Cmd::Refresh) => break,
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => break,
+                // Woke up early: pending lighting settings are due to be saved.
+                Err(RecvTimeoutError::Timeout) => relight(
+                    &config,
+                    &last,
+                    previewing,
+                    &mut dock_light,
+                    &mut mouse_light,
+                ),
                 Ok(Cmd::Config(c)) => {
+                    let interval_changed = c.interval_minutes != config.interval_minutes;
                     set_config(&mut config, c, &mut dock_light, &mut mouse_light);
                     mtime = Config::modified();
-                    break;
+                    // A new interval restarts the wait; anything else only needs the lighting
+                    // updated, which spares the battery reading (and the settings page a redraw
+                    // while a colour is being picked).
+                    if interval_changed || last.is_none() {
+                        break;
+                    }
+                    relight(
+                        &config,
+                        &last,
+                        previewing,
+                        &mut dock_light,
+                        &mut mouse_light,
+                    );
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+    }
+}
+
+/// Brings the dock's light ring and the mouse lighting in line with the settings for `reading`.
+fn apply_lighting(
+    io: &mut dyn transport::Transport,
+    config: &Config,
+    reading: &Reading,
+    previewing: Option<u8>,
+    dock_light: &mut Tracker<DockTarget>,
+    mouse_light: &mut Tracker<MouseTarget>,
+) {
+    let percent = match reading {
+        Reading::Mouse { percent, .. } => Some(*percent),
+        _ => None,
+    };
+    dock_light.update(
+        lighting::dock_target(config, percent, previewing),
+        |t, store| lighting::apply_dock(io, t, store),
+    );
+    match reading {
+        Reading::Mouse {
+            pid,
+            percent,
+            charging,
+            ..
+        } => {
+            let zones = device::zones(*pid);
+            mouse_light.update(
+                lighting::mouse_target(config, *percent, *charging),
+                |t, store| lighting::apply_mouse(io, t, zones, store),
+            );
+        }
+        _ => mouse_light.forget(),
     }
 }
 
@@ -515,7 +591,7 @@ fn set_config(
     *config = new;
 }
 
-/// `dockbat --once`: print one reading and exit. Handy for bug reports.
+/// `halodock --once`: print one reading and exit. Handy for bug reports.
 fn print_once() -> i32 {
     match device::read() {
         Ok((

@@ -23,7 +23,7 @@ pub struct Config {
     /// Show the battery level as a number in the menu bar / notification area. The icon
     /// itself always stays, as it is the way into the menu and the settings.
     pub tray_percent: bool,
-    /// DockBat manages the dock's light ring. When false the ring is left as it is.
+    /// Halo Dock manages the dock's light ring. When false the ring is left as it is.
     pub dock_light_sync: bool,
     /// What the light ring shows.
     pub dock_mode: DockMode,
@@ -49,7 +49,7 @@ pub enum DockMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MouseLightConfig {
-    /// DockBat manages the mouse lighting. When false the mouse is left exactly as it is.
+    /// Halo Dock manages the mouse lighting. When false the mouse is left exactly as it is.
     pub enabled: bool,
     /// Set each zone (scroll wheel, logo, ...) separately instead of all at once.
     pub per_zone: bool,
@@ -186,13 +186,28 @@ impl Config {
     pub fn path() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(std::env::temp_dir)
+            .join("HaloDock")
+            .join("config.json")
+    }
+
+    /// Where versions up to 0.2 (called DockBat) kept the settings.
+    fn legacy_path() -> PathBuf {
+        dirs::config_dir()
+            .unwrap_or_else(std::env::temp_dir)
             .join("DockBat")
             .join("config.json")
     }
 
-    /// Loads the settings, creating the file with defaults the first time.
+    /// Loads the settings, creating the file with defaults the first time (or taking over the
+    /// settings of the app's previous name).
     pub fn load() -> Self {
         let path = Self::path();
+        if !path.exists() && Self::legacy_path().exists() {
+            if let Some(dir) = path.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::copy(Self::legacy_path(), &path);
+        }
         match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str::<Config>(&text)
                 .unwrap_or_default()

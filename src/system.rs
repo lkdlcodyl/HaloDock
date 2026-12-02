@@ -12,14 +12,28 @@ fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command {
 mod autostart_imp {
     use std::path::PathBuf;
 
-    const LABEL: &str = "io.github.dockbat";
+    const LABEL: &str = "io.github.halodock";
+    /// The launch agent of versions up to 0.2, when the app was called DockBat.
+    const LEGACY_LABEL: &str = "io.github.dockbat";
 
-    fn plist() -> Option<PathBuf> {
+    fn agent(label: &str) -> Option<PathBuf> {
         Some(
             dirs::home_dir()?
                 .join("Library/LaunchAgents")
-                .join(format!("{LABEL}.plist")),
+                .join(format!("{label}.plist")),
         )
+    }
+
+    fn plist() -> Option<PathBuf> {
+        agent(LABEL)
+    }
+
+    /// Replaces the old name's launch agent with one for this app.
+    pub fn migrate() {
+        if let Some(old) = agent(LEGACY_LABEL).filter(|p| p.exists()) {
+            let _ = std::fs::remove_file(old);
+            let _ = set(true);
+        }
     }
 
     pub fn enabled() -> bool {
@@ -65,12 +79,27 @@ mod autostart_imp {
     use std::process::Command;
 
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    const NAME: &str = "DockBat";
+    const NAME: &str = "HaloDock";
+    /// The entry of versions up to 0.2, when the app was called DockBat.
+    const LEGACY_NAME: &str = "DockBat";
 
-    pub fn enabled() -> bool {
-        hidden(Command::new("reg").args(["query", KEY, "/v", NAME]))
+    fn exists(name: &str) -> bool {
+        hidden(Command::new("reg").args(["query", KEY, "/v", name]))
             .output()
             .is_ok_and(|o| o.status.success())
+    }
+
+    pub fn enabled() -> bool {
+        exists(NAME)
+    }
+
+    /// Replaces the old name's entry with one for this app.
+    pub fn migrate() {
+        if exists(LEGACY_NAME) {
+            let _ =
+                hidden(Command::new("reg").args(["delete", KEY, "/v", LEGACY_NAME, "/f"])).status();
+            let _ = set(true);
+        }
     }
 
     pub fn set(on: bool) -> std::io::Result<()> {
@@ -95,6 +124,7 @@ mod autostart_imp {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod autostart_imp {
+    pub fn migrate() {}
     pub fn enabled() -> bool {
         false
     }
@@ -103,4 +133,38 @@ mod autostart_imp {
     }
 }
 
-pub use autostart_imp::{enabled as autostart_enabled, set as set_autostart};
+/// Size in pixels of a notification area icon at the current display scale.
+#[cfg(windows)]
+pub fn tray_icon_size() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
+    let n = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    if (12..=64).contains(&n) { n as u32 } else { 16 }
+}
+
+/// Whether the taskbar uses the dark theme (the default on Windows 10 and 11).
+#[cfg(windows)]
+pub fn taskbar_is_dark() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let key: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+        .encode_utf16()
+        .collect();
+    let name: Vec<u16> = "SystemUsesLightTheme\0".encode_utf16().collect();
+    let mut value: u32 = 0;
+    let mut len = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut len,
+        )
+    };
+    status != 0 || value == 0
+}
+
+pub use autostart_imp::{
+    enabled as autostart_enabled, migrate as migrate_autostart, set as set_autostart,
+};
