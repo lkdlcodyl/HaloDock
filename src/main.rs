@@ -8,8 +8,10 @@ mod device;
 mod i18n;
 mod icon;
 mod lighting;
+mod log;
 #[cfg(target_os = "macos")]
 mod menu_bar;
+mod power;
 mod protocol;
 mod settings;
 mod system;
@@ -18,7 +20,7 @@ mod transport;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use chrono::{DateTime, Local};
 use serde_json::{Value, json};
@@ -27,9 +29,10 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
-use config::{Config, DockMode};
+use config::Config;
 use device::Reading;
 use lighting::{DockTarget, MouseTarget, Tracker};
+use log::log;
 use settings::{Message, SettingsWindow};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,8 +49,21 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// How soon to look again when there is nothing to read (dock unplugged, mouse off, error),
-/// so the reading shows up quickly once the mouse is back, even with a long interval.
-const RETRY: Duration = Duration::from_secs(60);
+/// so the reading and the lighting are back quickly, even with a long interval. Looking for
+/// an absent dock is a lookup of a few microseconds.
+const RETRY: Duration = Duration::from_secs(15);
+/// After the computer wakes, macOS may reset the dock (power-cycling its USB port) some
+/// seconds after it already accepted the lighting, leaving it on its stored "off". So for
+/// `WAKE_WINDOW` the dock's lighting is sent again every `WAKE_RETRY`, whatever happened
+/// before. (The mouse is not reset this way, and re-sending would restart its animations.)
+const WAKE_RETRY: Duration = Duration::from_secs(5);
+const WAKE_WINDOW: Duration = Duration::from_secs(60);
+/// How often the poller checks the clocks for a wake-up it was not told about.
+const CLOCK_CHECK: Duration = Duration::from_secs(30);
+/// A gap between the wall clock and the monotonic clock this large means the computer slept.
+const SLEPT: Duration = Duration::from_secs(20);
+/// After a sleep notice, being awake this long means the computer did not sleep after all.
+const STAY_ASLEEP: Duration = Duration::from_secs(120);
 
 #[derive(Debug)]
 enum UserEvent {
@@ -58,8 +74,10 @@ enum UserEvent {
     Ipc(String),
     /// The app was opened again while running (the way back to the settings when the tray
     /// item is hidden). Sent on Windows; macOS reports it as `Event::Reopen`.
+    /// (`Power` below: true before the computer sleeps, false after it wakes.)
     #[cfg_attr(not(windows), allow(dead_code))]
     OpenSettings,
+    Power(bool),
 }
 
 /// Requests from the UI thread to the poller thread.
@@ -68,6 +86,9 @@ enum Cmd {
     Config(Config),
     /// Preview mode: keep the dock on the colour of this battery level until `None`.
     Preview(Option<u8>),
+    /// The computer is about to sleep: switch the lights off and stop until `Wake`.
+    Sleep,
+    Wake,
 }
 
 fn main() {
@@ -77,6 +98,7 @@ fn main() {
 
     let config = Config::load();
     system::migrate_autostart();
+    log!("Halo Dock {} started", env!("CARGO_PKG_VERSION"));
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -96,6 +118,12 @@ fn main() {
         }) {
             return;
         }
+    }
+    {
+        let proxy = proxy.clone();
+        power::watch(move |sleeping| {
+            let _ = proxy.send_event(UserEvent::Power(sleeping));
+        });
     }
     let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |e| {
@@ -159,6 +187,13 @@ impl App {
                 self.show_reading();
             }
             UserEvent::OpenSettings => self.open_settings(target),
+            UserEvent::Power(sleeping) => {
+                log!(
+                    "system notice: {}",
+                    if sleeping { "will sleep" } else { "did wake" }
+                );
+                let _ = self.tx.send(if sleeping { Cmd::Sleep } else { Cmd::Wake });
+            }
             UserEvent::ConfigReloaded(c) => {
                 self.config = c;
                 self.sync_settings();
@@ -168,7 +203,7 @@ impl App {
                 }
             }
             UserEvent::Menu(e) => match e.id().as_ref() {
-                "quit" => return false,
+                "quit" => return self.quit(),
                 "refresh" => {
                     let _ = self.tx.send(Cmd::Refresh);
                 }
@@ -219,9 +254,17 @@ impl App {
             Message::Refresh => {
                 let _ = self.tx.send(Cmd::Refresh);
             }
-            Message::Quit => return false,
+            Message::Quit => return self.quit(),
         }
         true
+    }
+
+    /// Switches off the lighting Halo Dock controls, then returns false (quit).
+    fn quit(&self) -> bool {
+        log!("quit: lights off");
+        let last = self.last.as_ref().and_then(|(r, _)| r.as_ref().ok());
+        lights_off(&self.config, last);
+        false
     }
 
     fn open_settings(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
@@ -443,11 +486,15 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
     let mut mouse_light: Tracker<MouseTarget> = Tracker::new("mouse");
     // The latest reading, so lighting changes can be applied without reading the battery again.
     let mut last: Option<Reading>;
-    // Applies the lighting for the latest reading again (after a settings change, or when
-    // pending settings are due to be saved).
+    // The last battery level read, for the dock's colour while the mouse is asleep.
+    let mut last_percent: Option<u8> = None;
+    // End of the quick series of readings that follows a wake-up.
+    let mut wake_until: Option<Instant> = None;
+    // Applies the lighting for the latest reading again (after a settings change).
     let relight = |config: &Config,
                    last: &Option<Reading>,
                    previewing: Option<u8>,
+                   last_percent: Option<u8>,
                    dock_light: &mut Tracker<DockTarget>,
                    mouse_light: &mut Tracker<MouseTarget>| {
         if let (Some(reading), Ok(Some(mut dock))) = (last, transport::open_dock()) {
@@ -456,6 +503,7 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
                 config,
                 reading,
                 previewing,
+                last_percent,
                 dock_light,
                 mouse_light,
             );
@@ -468,18 +516,22 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
             mtime = now_mtime;
             let fresh = Config::load();
             if fresh != config {
-                set_config(&mut config, fresh, &mut dock_light, &mut mouse_light);
+                config = fresh;
                 let _ = proxy.send_event(UserEvent::ConfigReloaded(config.clone()));
             }
         }
 
         let reading = device::read().map(|(reading, dock)| {
+            if let Reading::Mouse { percent, .. } = &reading {
+                last_percent = Some(*percent);
+            }
             match dock {
                 Some(mut dock) => apply_lighting(
                     dock.io.as_mut(),
                     &config,
                     &reading,
                     previewing,
+                    last_percent,
                     &mut dock_light,
                     &mut mouse_light,
                 ),
@@ -491,10 +543,25 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
             }
             reading
         });
+        if let Err(e) = &reading {
+            log!("reading failed: {e}");
+        }
         last = reading.as_ref().ok().cloned();
 
+        let online = matches!(reading, Ok(Reading::Mouse { .. }));
         let full = Duration::from_secs(u64::from(config.interval_minutes) * 60);
-        let wait = if matches!(reading, Ok(Reading::Mouse { .. })) {
+        if wake_until.is_some_and(|t| Instant::now() >= t) {
+            log!(
+                "wake-up series done (mouse {})",
+                if online { "online" } else { "not reachable" }
+            );
+            wake_until = None;
+        }
+        let wait = if wake_until.is_some() {
+            // Make the next reading send the dock's lighting again.
+            dock_light.forget();
+            WAKE_RETRY
+        } else if online {
             full
         } else {
             full.min(RETRY)
@@ -507,24 +574,66 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
         }
 
         let deadline = Instant::now() + wait;
+        let mut asleep: Option<Instant> = None;
+        // The wait goes in steps of `CLOCK_CHECK` to notice a wake-up even without the
+        // system's notice: the wall clock runs on through sleep, the monotonic clock does not.
+        let (mut mono, mut wall) = (Instant::now(), SystemTime::now());
         loop {
-            // Wake up early to save pending lighting settings (a time already passed is
-            // handled by the next regular reading, so an absent device cannot cause a busy loop).
-            let now = Instant::now();
-            let until = [
-                dock_light.store_due_after(now),
-                mouse_light.store_due_after(now),
-            ]
-            .into_iter()
-            .flatten()
-            .fold(deadline, Instant::min);
-            match rx.recv_timeout(until.saturating_duration_since(now)) {
+            let timeout = match asleep {
+                Some(_) => CLOCK_CHECK,
+                None => deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(CLOCK_CHECK),
+            };
+            let msg = rx.recv_timeout(timeout);
+            let slept = wall
+                .elapsed()
+                .unwrap_or_default()
+                .saturating_sub(mono.elapsed())
+                > SLEPT;
+            (mono, wall) = (Instant::now(), SystemTime::now());
+            // Awake again: the clock jumped, or "asleep" has lasted a while of awake time (the
+            // sleep was cancelled, or its wake notice was missed).
+            if slept || asleep.is_some_and(|t| t.elapsed() > STAY_ASLEEP) {
+                log!("woke up (noticed by the clock)");
+                dock_light.forget();
+                mouse_light.forget();
+                wake_until = Some(Instant::now() + WAKE_WINDOW);
+                break;
+            }
+            match msg {
+                Ok(Cmd::Sleep) => {
+                    log!("going to sleep: lights off");
+                    lights_off(&config, last.as_ref());
+                    dock_light.forget();
+                    mouse_light.forget();
+                    asleep = Some(Instant::now());
+                }
+                Ok(Cmd::Wake) => {
+                    log!("woke up");
+                    dock_light.forget();
+                    mouse_light.forget();
+                    wake_until = Some(Instant::now() + WAKE_WINDOW);
+                    break;
+                }
+                Err(RecvTimeoutError::Timeout) if asleep.is_some() || Instant::now() < deadline => {
+                }
+                // While asleep only settings are taken in; nothing is lit or read.
+                Ok(Cmd::Config(c)) if asleep.is_some() => {
+                    config = c;
+                    mtime = Config::modified();
+                }
+                Ok(_) if asleep.is_some() => {}
                 Ok(Cmd::Preview(Some(p))) => {
                     previewing = Some(p);
                     if let Ok(Some(mut dock)) = transport::open_dock() {
+                        let io = dock.io.as_mut();
                         dock_light.update(
                             lighting::dock_target(&config, None, previewing),
-                            |t, store| lighting::apply_dock(dock.io.as_mut(), t, store),
+                            |t, off| {
+                                Ok((!off || lighting::dock_off(io, true)?)
+                                    && lighting::apply_dock(io, t)?)
+                            },
                         );
                     }
                 }
@@ -535,19 +644,10 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
                         break;
                     }
                 }
-                Ok(Cmd::Refresh) => break,
-                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => break,
-                // Woke up early: pending lighting settings are due to be saved.
-                Err(RecvTimeoutError::Timeout) => relight(
-                    &config,
-                    &last,
-                    previewing,
-                    &mut dock_light,
-                    &mut mouse_light,
-                ),
+                Ok(Cmd::Refresh) | Err(RecvTimeoutError::Timeout) => break,
                 Ok(Cmd::Config(c)) => {
                     let interval_changed = c.interval_minutes != config.interval_minutes;
-                    set_config(&mut config, c, &mut dock_light, &mut mouse_light);
+                    config = c;
                     mtime = Config::modified();
                     // A new interval restarts the wait; anything else only needs the lighting
                     // updated, which spares the battery reading (and the settings page a redraw
@@ -559,6 +659,7 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
                         &config,
                         &last,
                         previewing,
+                        last_percent,
                         &mut dock_light,
                         &mut mouse_light,
                     );
@@ -569,22 +670,45 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
     }
 }
 
+/// Switches off the lighting Halo Dock controls: before the computer sleeps (the mouse keeps
+/// power and would stay lit) and when the app quits. Not stored, and the flash already holds
+/// "off", so the devices stay dark until Halo Dock lights them again.
+fn lights_off(config: &Config, last: Option<&Reading>) {
+    let Ok(Some(mut dock)) = transport::open_dock() else {
+        return;
+    };
+    let io = dock.io.as_mut();
+    if config.dock_light_sync {
+        let _ = lighting::dock_off(io, false);
+    }
+    if config.mouse_light.enabled {
+        let pid = match last {
+            Some(Reading::Mouse { pid, .. }) => *pid,
+            _ => None,
+        };
+        let _ = lighting::mouse_off(io, device::zones(pid), false);
+    }
+}
+
 /// Brings the dock's light ring and the mouse lighting in line with the settings for `reading`.
+/// `last_percent` is the last level read, for the dock's battery colour while the mouse is
+/// asleep or off.
 fn apply_lighting(
     io: &mut dyn transport::Transport,
     config: &Config,
     reading: &Reading,
     previewing: Option<u8>,
+    last_percent: Option<u8>,
     dock_light: &mut Tracker<DockTarget>,
     mouse_light: &mut Tracker<MouseTarget>,
 ) {
     let percent = match reading {
         Reading::Mouse { percent, .. } => Some(*percent),
-        _ => None,
+        _ => last_percent,
     };
     dock_light.update(
         lighting::dock_target(config, percent, previewing),
-        |t, store| lighting::apply_dock(io, t, store),
+        |t, off| Ok((!off || lighting::dock_off(io, true)?) && lighting::apply_dock(io, t)?),
     );
     match reading {
         Reading::Mouse {
@@ -596,33 +720,14 @@ fn apply_lighting(
             let zones = device::zones(*pid);
             mouse_light.update(
                 lighting::mouse_target(config, *percent, *charging),
-                |t, store| lighting::apply_mouse(io, t, zones, store),
+                |t, off| {
+                    Ok((!off || lighting::mouse_off(io, zones, true)?)
+                        && lighting::apply_mouse(io, t, zones)?)
+                },
             );
         }
         _ => mouse_light.forget(),
     }
-}
-
-/// Takes new settings; lighting chosen by the user that changed is saved in the device once
-/// editing settles.
-fn set_config(
-    config: &mut Config,
-    new: Config,
-    dock: &mut Tracker<DockTarget>,
-    mouse: &mut Tracker<MouseTarget>,
-) {
-    if new.dock_light_sync
-        && new.dock_mode == DockMode::Effect
-        && (new.dock_effect != config.dock_effect
-            || config.dock_mode != DockMode::Effect
-            || !config.dock_light_sync)
-    {
-        dock.store_later();
-    }
-    if new.mouse_light.enabled && new.mouse_light != config.mouse_light {
-        mouse.store_later();
-    }
-    *config = new;
 }
 
 /// `halodock --once`: print one reading and exit. Handy for bug reports.

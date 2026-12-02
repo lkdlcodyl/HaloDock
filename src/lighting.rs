@@ -1,7 +1,11 @@
 //! Lighting of the dock's light ring and of the mouse: what each should show right now,
 //! sending it, and remembering what was sent so commands only go out when something changed.
-
-use std::time::{Duration, Instant};
+//!
+//! While Halo Dock controls a device, the lighting it shows is never written to the device's
+//! flash. Instead the flash holds "off", written once per run: whenever the device loses what
+//! was sent (the dock is power-cycled when the computer sleeps, the mouse is switched off)
+//! it goes dark rather than back to some old effect, and Halo Dock lights it again when it
+//! is back.
 
 use crate::Result;
 use crate::color::{self, Rgb};
@@ -10,13 +14,9 @@ use crate::device::Zone;
 use crate::protocol::{self, Effect, LED_ALL, TID_DOCK, TID_MOUSE};
 use crate::transport::Transport;
 
-/// Saving lighting to a device's flash waits this long after the last change, so dragging a
-/// colour picker does not write the flash over and over (the device shows each change at once).
-pub const STORE_DELAY: Duration = Duration::from_secs(3);
-
 pub trait LightTarget: Clone + PartialEq {
-    /// Targets that follow the battery level are never stored in the device and are re-sent
-    /// on every reading, so a device that lost power shows them again.
+    /// Targets that follow the battery level are re-sent on every reading; others only when
+    /// they change or the device may have lost them.
     fn is_volatile(&self) -> bool;
 }
 
@@ -120,17 +120,11 @@ fn mouse_plan(target: &MouseTarget, zones: &[Zone]) -> Vec<(u8, u8, Effect)> {
     }
 }
 
-/// Sends `target` to the mouse; `store` also saves it in the mouse, so it stays after the
-/// mouse is switched off. Returns false if the mouse did not answer.
-pub fn apply_mouse(
-    t: &mut dyn Transport,
-    target: &MouseTarget,
-    zones: &[Zone],
-    store: bool,
-) -> Result<bool> {
+/// Sends `target` to the mouse. Returns false if the mouse did not answer.
+pub fn apply_mouse(t: &mut dyn Transport, target: &MouseTarget, zones: &[Zone]) -> Result<bool> {
     for (led, brightness, effect) in mouse_plan(target, zones) {
-        if !protocol::set_brightness(t, TID_MOUSE, store, led, color::led_level(brightness))?
-            || !protocol::set_effect(t, TID_MOUSE, store, led, effect)?
+        if !protocol::set_brightness(t, TID_MOUSE, false, led, color::led_level(brightness))?
+            || !protocol::set_effect(t, TID_MOUSE, false, led, effect)?
         {
             return Ok(false);
         }
@@ -138,8 +132,8 @@ pub fn apply_mouse(
     Ok(true)
 }
 
-/// Sends `target` to the dock; `store` also saves it in the dock.
-pub fn apply_dock(t: &mut dyn Transport, target: &DockTarget, store: bool) -> Result<bool> {
+/// Sends `target` to the dock.
+pub fn apply_dock(t: &mut dyn Transport, target: &DockTarget) -> Result<bool> {
     match target {
         DockTarget::Level(c) => protocol::set_dock_color(t, c.0).map(|_| true),
         DockTarget::Chosen(z) => {
@@ -148,20 +142,40 @@ pub fn apply_dock(t: &mut dyn Transport, target: &DockTarget, store: bool) -> Re
             Ok(protocol::set_brightness(
                 t,
                 TID_DOCK,
-                store,
+                false,
                 LED_ALL,
                 color::led_level(z.brightness),
-            )? && protocol::set_effect(t, TID_DOCK, store, LED_ALL, e)?
-                && protocol::set_effect(t, TID_DOCK, store, LED_ALL, e)?)
+            )? && protocol::set_effect(t, TID_DOCK, false, LED_ALL, e)?
+                && protocol::set_effect(t, TID_DOCK, false, LED_ALL, e)?)
         }
     }
 }
 
-/// Remembers what was last sent to one device and when pending settings are to be saved.
+/// Switches the mouse lighting off; `store` makes "off" what the mouse shows after it is
+/// switched on again. Every zone is addressed, as each may hold an effect of its own.
+pub fn mouse_off(t: &mut dyn Transport, zones: &[Zone], store: bool) -> Result<bool> {
+    for led in std::iter::once(LED_ALL).chain(zones.iter().map(|z| z.1)) {
+        if !protocol::set_effect(t, TID_MOUSE, store, led, Effect::Off)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Switches the dock's light ring off; `store` makes "off" what it shows after power-up.
+pub fn dock_off(t: &mut dyn Transport, store: bool) -> Result<bool> {
+    Ok(
+        protocol::set_effect(t, TID_DOCK, store, LED_ALL, Effect::Off)?
+            && protocol::set_effect(t, TID_DOCK, store, LED_ALL, Effect::Off)?,
+    )
+}
+
+/// Remembers what was last sent to one device, and whether "off" was written to its flash in
+/// this run.
 pub struct Tracker<T> {
     name: &'static str,
     sent: Option<T>,
-    store_at: Option<Instant>,
+    flash_off: bool,
 }
 
 impl<T: LightTarget> Tracker<T> {
@@ -169,47 +183,36 @@ impl<T: LightTarget> Tracker<T> {
         Self {
             name,
             sent: None,
-            store_at: None,
+            flash_off: false,
         }
     }
 
-    /// The device may no longer show what was sent (it went away, or something else drew on it).
+    /// The device may no longer show what was sent (it went away, lost power, or the
+    /// computer slept).
     pub fn forget(&mut self) {
         self.sent = None;
     }
 
-    /// The chosen settings changed: save them in the device once editing has settled.
-    pub fn store_later(&mut self) {
-        self.store_at = Some(Instant::now() + STORE_DELAY);
-    }
-
-    /// When pending settings are due to be saved, if that is still ahead.
-    pub fn store_due_after(&self, now: Instant) -> Option<Instant> {
-        self.store_at.filter(|t| *t > now)
-    }
-
-    /// Brings the device to `target`. `send(target, store)` returns false if the device did
-    /// not answer.
+    /// Brings the device to `target`. `send(target, store_off)` returns false if the device
+    /// did not answer; `store_off` asks it to write "off" to the device's flash first, which
+    /// happens once per run.
     pub fn update(&mut self, target: Option<T>, send: impl FnOnce(&T, bool) -> Result<bool>) {
         let Some(target) = target else {
             self.sent = None;
             return;
         };
-        let volatile = target.is_volatile();
-        let store = !volatile && self.store_at.is_some_and(|t| Instant::now() >= t);
-        if !volatile && !store && self.sent.as_ref() == Some(&target) {
+        if !target.is_volatile() && self.sent.as_ref() == Some(&target) {
             return;
         }
-        match send(&target, store) {
+        let store_off = !self.flash_off;
+        match send(&target, store_off) {
             Ok(true) => {
-                if store {
-                    self.store_at = None;
-                }
+                self.flash_off = true;
                 self.sent = Some(target);
             }
             Ok(false) => self.sent = None,
             Err(e) => {
-                eprintln!("{} lighting: {e}", self.name);
+                crate::log::write(&format!("{} lighting: {e}", self.name));
                 self.sent = None;
             }
         }
@@ -308,25 +311,23 @@ mod tests {
     }
 
     #[test]
-    fn tracker_sends_chosen_once_and_stores_when_due() {
+    fn tracker_stores_off_once_and_sends_chosen_once() {
         let mut t: Tracker<DockTarget> = Tracker::new("test");
         let target = DockTarget::Chosen(ZoneLight::default());
         let mut calls = vec![];
-        t.update(Some(target.clone()), |_, s| {
-            calls.push(s);
+        for _ in 0..3 {
+            t.update(Some(target.clone()), |_, off| {
+                calls.push(off);
+                Ok(true)
+            });
+        }
+        assert_eq!(calls, vec![true]);
+        // After the device lost it, the target is sent again; "off" is not stored again.
+        t.forget();
+        t.update(Some(target), |_, off| {
+            calls.push(off);
             Ok(true)
         });
-        t.update(Some(target.clone()), |_, s| {
-            calls.push(s);
-            Ok(true)
-        });
-        assert_eq!(calls, vec![false]);
-        t.store_at = Some(Instant::now());
-        t.update(Some(target), |_, s| {
-            calls.push(s);
-            Ok(true)
-        });
-        assert_eq!(calls, vec![false, true]);
-        assert!(t.store_at.is_none());
+        assert_eq!(calls, vec![true, false]);
     }
 }

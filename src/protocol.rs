@@ -81,16 +81,24 @@ pub fn command(
         wait = Duration::from_millis(15);
         let resp = t.get_feature()?;
         let ours = resp[1] == tid && resp[6] == class && resp[7] == id;
+        // A command the dock passes on to the mouse fails or stays busy while the mouse is
+        // asleep (it sleeps after some idle minutes), off, or out of range: that is "not
+        // reachable now", not an error.
+        let via_mouse = tid == TID_MOUSE;
         if ours && resp[0] != STATUS_BUSY {
             return match resp[0] {
                 STATUS_OK => Ok(Reply::Ok(resp)),
                 STATUS_NOT_SUPPORTED => Ok(Reply::Unavailable),
+                _ if via_mouse => Ok(Reply::Unavailable),
                 s => Err(Error(format!(
                     "command {class:02x}/{id:02x} failed with status {s:#04x}"
                 ))),
             };
         }
         if Instant::now() > deadline {
+            if via_mouse {
+                return Ok(Reply::Unavailable);
+            }
             return Err(Error(format!("command {class:02x}/{id:02x} timed out")));
         }
     }
@@ -362,5 +370,15 @@ mod tests {
             sent_effect(Effect::Reactive { speed: 9, color: a }),
             (9, vec![1, 4, 5, 0, 4, 1, 1, 2, 3])
         );
+    }
+
+    #[test]
+    fn sleeping_mouse_is_unavailable_not_an_error() {
+        let mut failed = build(TID_MOUSE, 0x07, 0x80, 0x02, &[]);
+        failed[0] = 0x03;
+        let mut t = Fake {
+            replies: vec![failed],
+        };
+        assert_eq!(battery_raw(&mut t).unwrap(), None);
     }
 }

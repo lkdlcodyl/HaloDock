@@ -46,11 +46,11 @@ A mouse that is not listed is still read, it is only shown as "Mouse XXXX". Test
   - **Dock lighting**, in one of two modes:
     - **Battery colour**: three built-in schemes (Classic: green → yellow → orange → red; Aurora: cyan → blue → violet → magenta; Ember: warm white → amber → deep red) or your own 2–8 colour stops (level + colour); smooth (OKLab) or stepped transitions, brightness, and a **preview mode** that holds the colour of a chosen level while you pick a scheme
     - **Lighting effect**: static, breathing, two-colour breathing, random breathing, spectrum or off, with colour and brightness
-  - **Mouse lighting**: static, breathing, two-colour breathing, random breathing, spectrum, reactive or off, for all zones at once or per zone (Naga V3 Pro: scroll wheel, logo). Optionally **follow the battery level** (in the dock's scheme) and **switch off on low battery** (back on while charging). Saved in the mouse, so it stays when Halo Dock is not running
+  - **Mouse lighting**: static, breathing, two-colour breathing, random breathing, spectrum, reactive or off, for all zones at once or per zone (Naga V3 Pro: scroll wheel, logo). Optionally **follow the battery level** (in the dock's scheme) and **switch off on low battery** (back on while charging). Driven live by Halo Dock
   - **Launch at login**
 - With the dock or mouse lighting switched off in Halo Dock, their lighting is left exactly as it is
 - Colours sent to the dock are gamma-corrected for LEDs, so the ring matches what you see on screen
-- Battery colours are not written to the devices' flash memory, so frequent updates cause no wear; after the dock loses power, the next refresh puts the colour back. Effects you choose are saved in the device once, 3 seconds after you stop adjusting
+- Lighting is sent to the devices' memory, never written to flash, so frequent updates cause no wear. While Halo Dock controls the lighting, the devices' stored default is "off": the dock and the mouse go dark while the computer sleeps, and light up again within seconds of waking, with no manual refresh; quitting Halo Dock switches them off too
 - Retries every minute while the mouse is off or the dock is unplugged
 - English and Simplified Chinese UI, following the system language
 
@@ -63,7 +63,7 @@ Download from [Releases](../../releases):
 
 **Quit Razer Synapse first**, otherwise both programs will drive the dock (and its lighting).
 
-Settings are stored in `~/Library/Application Support/HaloDock/config.json` (macOS) or `%APPDATA%\HaloDock\config.json` (Windows); there is normally no need to edit them by hand.
+Settings are stored in `~/Library/Application Support/HaloDock/config.json` (macOS) or `%APPDATA%\HaloDock\config.json` (Windows); there is normally no need to edit them by hand. `halodock.log` in the same folder records sleep and wake events and errors; attach it to bug reports.
 
 ## Building
 

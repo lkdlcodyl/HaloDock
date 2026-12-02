@@ -27,7 +27,7 @@ macro_rules! strings {
 
 strings! {
     no_dock => "Dock not connected", "未检测到底座";
-    mouse_off => "off or out of range", "已关机或不在范围内";
+    mouse_off => "asleep, off or out of range", "休眠、已关机或不在范围内";
     charging => "charging", "充电中";
     updated => "Updated", "更新于";
     error => "Error", "错误";
