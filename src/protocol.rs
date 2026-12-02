@@ -146,29 +146,93 @@ pub fn raw_to_percent(raw: u8) -> u8 {
     ((raw as u32 * 100 + 127) / 255) as u8
 }
 
-/// Command 0x0F/0x02: static colour on the dock's light ring.
+/// LED zone ids used by the lighting commands. 0 addresses every zone of the device at once.
+pub const LED_ALL: u8 = 0x00;
+
+/// A hardware lighting effect. The device animates it on its own, so nothing has to be sent
+/// again until the effect changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    Off,
+    Static([u8; 3]),
+    Breathing([u8; 3]),
+    BreathingDual([u8; 3], [u8; 3]),
+    BreathingRandom,
+    Spectrum,
+    /// Lights up when a button is pressed and fades; `speed` 1 (short) ..= 4 (long).
+    Reactive {
+        speed: u8,
+        color: [u8; 3],
+    },
+}
+
+/// Command 0x0F/0x02: set the effect of one LED zone.
 ///
-/// Sent with the "no store" flag, so the colour is not written to the dock's flash memory and
-/// can be refreshed as often as needed; after a power cycle the dock shows its saved effect
-/// until the next refresh. The dock applies the colour of the *previous* static command, so
-/// it is sent twice.
+/// `store` writes it to the device's flash so it survives power cycles; otherwise it only
+/// lasts until the device is switched off. Returns false if the target did not answer
+/// (e.g. the mouse is off).
+pub fn set_effect(
+    t: &mut dyn Transport,
+    tid: u8,
+    store: bool,
+    led: u8,
+    effect: Effect,
+) -> Result<bool> {
+    let s = store as u8;
+    let (size, args): (u8, Vec<u8>) = match effect {
+        Effect::Off => (0x06, vec![s, led, 0x00, 0, 0, 0]),
+        Effect::Static(c) => (0x09, vec![s, led, 0x01, 0, 0, 1, c[0], c[1], c[2]]),
+        Effect::Breathing(c) => (0x09, vec![s, led, 0x02, 1, 0, 1, c[0], c[1], c[2]]),
+        Effect::BreathingDual(a, b) => (
+            0x0C,
+            vec![s, led, 0x02, 2, 0, 2, a[0], a[1], a[2], b[0], b[1], b[2]],
+        ),
+        Effect::BreathingRandom => (0x06, vec![s, led, 0x02, 0, 0, 0]),
+        Effect::Spectrum => (0x06, vec![s, led, 0x03, 0, 0, 0]),
+        Effect::Reactive { speed, color: c } => (
+            0x09,
+            vec![s, led, 0x05, 0, speed.clamp(1, 4), 1, c[0], c[1], c[2]],
+        ),
+    };
+    Ok(matches!(
+        command(t, tid, 0x0F, 0x02, size, &args)?,
+        Reply::Ok(_)
+    ))
+}
+
+/// Command 0x0F/0x04: brightness (0..=255) of one LED zone. Returns false if the target did
+/// not answer.
+pub fn set_brightness(
+    t: &mut dyn Transport,
+    tid: u8,
+    store: bool,
+    led: u8,
+    value: u8,
+) -> Result<bool> {
+    Ok(matches!(
+        command(t, tid, 0x0F, 0x04, 0x03, &[store as u8, led, value])?,
+        Reply::Ok(_)
+    ))
+}
+
+/// Static colour on the dock's light ring.
 ///
-/// The ring's own brightness is set to full first (command 0x0F/0x04, also not stored): the
-/// dock keeps a saved brightness, and if Synapse left it at 0 the ring stays dark whatever
-/// colour is sent. Dimming is done on the colour instead (see `Rgb::to_led`).
+/// Not stored, so the colour is not written to the dock's flash memory and can be refreshed as
+/// often as needed; after a power cycle the dock shows its saved effect until the next refresh.
+/// The dock applies the colour of the *previous* static command, so it is sent twice.
+///
+/// The ring's own brightness is set to full first: the dock keeps a saved brightness, and if
+/// Synapse left it at 0 the ring stays dark whatever colour is sent. Dimming is done on the
+/// colour instead (see `Rgb::to_led`).
 pub fn set_dock_color(t: &mut dyn Transport, rgb: [u8; 3]) -> Result<()> {
-    // store=0, led=0, brightness
-    if let Reply::Unavailable = command(t, TID_DOCK, 0x0F, 0x04, 0x03, &[0x00, 0x00, 0xFF])? {
-        return Err(Error("dock rejected the brightness command".into()));
+    let ok = set_brightness(t, TID_DOCK, false, LED_ALL, 0xFF)?
+        && set_effect(t, TID_DOCK, false, LED_ALL, Effect::Static(rgb))?
+        && set_effect(t, TID_DOCK, false, LED_ALL, Effect::Static(rgb))?;
+    if ok {
+        Ok(())
+    } else {
+        Err(Error("dock rejected the lighting command".into()))
     }
-    // store=0, led=0, effect=static(1), 0, 0, colour count=1, r, g, b
-    let args = [0x00, 0x00, 0x01, 0x00, 0x00, 0x01, rgb[0], rgb[1], rgb[2]];
-    for _ in 0..2 {
-        if let Reply::Unavailable = command(t, TID_DOCK, 0x0F, 0x02, 0x09, &args)? {
-            return Err(Error("dock rejected the lighting command".into()));
-        }
-    }
-    Ok(())
 }
 
 /// Command 0x00/0x81: firmware version of the dock. Used to check that an interface talks
@@ -245,5 +309,58 @@ mod tests {
         off[0] = STATUS_NOT_SUPPORTED;
         let mut t = Fake { replies: vec![off] };
         assert_eq!(battery_raw(&mut t).unwrap(), None);
+    }
+
+    /// Answers every command with "ok" and remembers what was sent.
+    struct Recorder {
+        sent: Vec<Report>,
+    }
+
+    impl Transport for Recorder {
+        fn set_feature(&mut self, r: &Report) -> Result<()> {
+            self.sent.push(*r);
+            Ok(())
+        }
+        fn get_feature(&mut self) -> Result<Report> {
+            let mut r = *self.sent.last().unwrap();
+            r[0] = STATUS_OK;
+            Ok(r)
+        }
+    }
+
+    fn sent_effect(effect: Effect) -> (u8, Vec<u8>) {
+        let mut t = Recorder { sent: vec![] };
+        assert!(set_effect(&mut t, TID_MOUSE, true, 0x04, effect).unwrap());
+        let r = t.sent[0];
+        assert_eq!((r[1], r[6], r[7]), (TID_MOUSE, 0x0F, 0x02));
+        (r[5], r[ARGS..ARGS + r[5] as usize].to_vec())
+    }
+
+    /// Layouts as in openrazer's razer_chroma_extended_matrix_effect_* builders.
+    #[test]
+    fn effect_reports_match_openrazer_layout() {
+        let (a, b) = ([1, 2, 3], [4, 5, 6]);
+        assert_eq!(sent_effect(Effect::Off), (6, vec![1, 4, 0, 0, 0, 0]));
+        assert_eq!(
+            sent_effect(Effect::Static(a)),
+            (9, vec![1, 4, 1, 0, 0, 1, 1, 2, 3])
+        );
+        assert_eq!(
+            sent_effect(Effect::Breathing(a)),
+            (9, vec![1, 4, 2, 1, 0, 1, 1, 2, 3])
+        );
+        assert_eq!(
+            sent_effect(Effect::BreathingDual(a, b)),
+            (12, vec![1, 4, 2, 2, 0, 2, 1, 2, 3, 4, 5, 6])
+        );
+        assert_eq!(
+            sent_effect(Effect::BreathingRandom),
+            (6, vec![1, 4, 2, 0, 0, 0])
+        );
+        assert_eq!(sent_effect(Effect::Spectrum), (6, vec![1, 4, 3, 0, 0, 0]));
+        assert_eq!(
+            sent_effect(Effect::Reactive { speed: 9, color: a }),
+            (9, vec![1, 4, 5, 0, 4, 1, 1, 2, 3])
+        );
     }
 }

@@ -1,6 +1,7 @@
 //! User settings, stored as JSON in the platform config directory and edited from the
 //! settings window.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -19,9 +20,106 @@ pub const MAX_STOPS: usize = 8;
 pub struct Config {
     /// Minutes between two readings.
     pub interval_minutes: u32,
-    /// Show the battery level on the dock's light ring.
+    /// Show the battery level as a number in the menu bar / notification area. The icon
+    /// itself always stays, as it is the way into the menu and the settings.
+    pub tray_percent: bool,
+    /// DockBat manages the dock's light ring. When false the ring is left as it is.
     pub dock_light_sync: bool,
+    /// What the light ring shows.
+    pub dock_mode: DockMode,
+    /// Battery colour scheme, used by the dock in battery mode and by the mouse when it
+    /// follows the battery.
     pub light: LightConfig,
+    /// The dock's effect in effect mode (`EffectKind::Reactive` is not offered: no buttons).
+    pub dock_effect: ZoneLight,
+    pub mouse_light: MouseLightConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DockMode {
+    /// The battery level as a colour of `light`.
+    #[default]
+    Battery,
+    /// A lighting effect of the user's choice.
+    Effect,
+}
+
+/// Lighting of the mouse itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MouseLightConfig {
+    /// DockBat manages the mouse lighting. When false the mouse is left exactly as it is.
+    pub enabled: bool,
+    /// Set each zone (scroll wheel, logo, ...) separately instead of all at once.
+    pub per_zone: bool,
+    /// Used for every zone when `per_zone` is off, and for zones without their own entry.
+    pub all: ZoneLight,
+    /// Per-zone settings, keyed by zone name (see `device::zones`).
+    pub zones: BTreeMap<String, ZoneLight>,
+    /// Show the battery level in the dock's colour scheme instead of the chosen effect.
+    pub follow_battery: bool,
+    /// Switch the lights off below `low_battery_below` percent (unless charging).
+    pub low_battery_off: bool,
+    pub low_battery_below: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectKind {
+    Off,
+    Static,
+    Breathing,
+    BreathingDual,
+    BreathingRandom,
+    Spectrum,
+    Reactive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ZoneLight {
+    pub effect: EffectKind,
+    pub color: Rgb,
+    /// Second colour of the two-colour breathing effect.
+    pub color2: Rgb,
+    /// How long the reactive effect stays lit: 1 (short) ..= 4 (long).
+    pub speed: u8,
+    /// Percent.
+    pub brightness: u8,
+}
+
+impl Default for MouseLightConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            per_zone: false,
+            all: ZoneLight::default(),
+            zones: BTreeMap::new(),
+            follow_battery: false,
+            low_battery_off: false,
+            low_battery_below: 20,
+        }
+    }
+}
+
+impl Default for ZoneLight {
+    fn default() -> Self {
+        Self {
+            effect: EffectKind::Static,
+            color: Rgb([0x00, 0xE1, 0xFF]),
+            color2: Rgb([0xFF, 0x2B, 0xD6]),
+            speed: 2,
+            brightness: 100,
+        }
+    }
+}
+
+impl ZoneLight {
+    fn sanitize(&mut self) {
+        self.speed = self.speed.clamp(1, 4);
+        self.brightness = self.brightness.min(100);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,8 +139,15 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             interval_minutes: 5,
+            tray_percent: true,
             dock_light_sync: true,
+            dock_mode: DockMode::Battery,
             light: LightConfig::default(),
+            dock_effect: ZoneLight {
+                effect: EffectKind::Spectrum,
+                ..ZoneLight::default()
+            },
+            mouse_light: MouseLightConfig::default(),
         }
     }
 }
@@ -132,6 +237,14 @@ impl Config {
         if l.custom.is_empty() {
             l.custom = color::PRESETS[0].stops.to_vec();
         }
+        self.dock_effect.sanitize();
+        if self.dock_effect.effect == EffectKind::Reactive {
+            self.dock_effect.effect = EffectKind::Static;
+        }
+        let m = &mut self.mouse_light;
+        m.low_battery_below = m.low_battery_below.clamp(1, 99);
+        m.all.sanitize();
+        m.zones.values_mut().for_each(ZoneLight::sanitize);
         self
     }
 }

@@ -7,6 +7,7 @@ mod config;
 mod device;
 mod i18n;
 mod icon;
+mod lighting;
 mod protocol;
 mod settings;
 mod system;
@@ -24,8 +25,9 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
-use config::Config;
+use config::{Config, DockMode};
 use device::Reading;
+use lighting::{DockTarget, MouseTarget, Tracker};
 use settings::{Message, SettingsWindow};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -335,18 +337,23 @@ impl Ui {
             .set_text(format!("{} {}", i18n::updated(), at.format("%H:%M")));
         let _ = self.tray.set_tooltip(Some(format!("DockBat — {line}")));
 
+        // With the number turned off only the icon stays (it is the way into the menu); the
+        // tooltip and the menu still show the level.
         #[cfg(target_os = "macos")]
         {
-            let _ = (percent, charging, config);
-            self.tray.set_title(Some(short));
+            let _ = (percent, charging);
+            self.tray.set_title(config.tray_percent.then_some(short));
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = short;
-            let color = percent.map_or([200, 200, 200], |p| config.light.color(p).0);
-            let _ = self
-                .tray
-                .set_icon(Some(icon::number(percent, color, charging)));
+            let icon = if config.tray_percent {
+                let color = percent.map_or([200, 200, 200], |p| config.light.color(p).0);
+                icon::number(percent, color, charging)
+            } else {
+                icon::mouse_plain()
+            };
+            let _ = self.tray.set_icon(Some(icon));
         }
     }
 }
@@ -379,11 +386,13 @@ fn app_menu() -> Menu {
 }
 
 /// Background thread: reads the dock every `interval_minutes` (or on demand), keeps the
-/// dock's light ring on the colour of the current level, and reports to the UI thread.
+/// dock's light ring and the mouse lighting in step, and reports to the UI thread.
 fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Config) {
     let mut mtime = Config::modified();
     // Battery level whose colour the settings page asked to show on the dock, if any.
     let mut previewing: Option<u8> = None;
+    let mut dock_light: Tracker<DockTarget> = Tracker::new("dock");
+    let mut mouse_light: Tracker<MouseTarget> = Tracker::new("mouse");
     loop {
         // Pick up edits made to the config file by hand.
         let now_mtime = Config::modified();
@@ -391,25 +400,41 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
             mtime = now_mtime;
             let fresh = Config::load();
             if fresh != config {
-                config = fresh;
+                set_config(&mut config, fresh, &mut dock_light, &mut mouse_light);
                 let _ = proxy.send_event(UserEvent::ConfigReloaded(config.clone()));
             }
         }
 
         let reading = device::read().map(|(reading, dock)| {
-            // The colour is written on every reading (not stored in the dock's flash, so this
-            // is free) so the ring is right again after the dock was power-cycled, e.g. by
-            // sleep. While the settings page previews a level, that level wins.
-            let level = match (&reading, previewing) {
-                (_, Some(p)) => Some(p),
-                (Reading::Mouse { percent, .. }, None) if config.dock_light_sync => Some(*percent),
+            let Some(mut dock) = dock else {
+                // Whatever was on the ring is gone with the dock; send it again when it is back.
+                dock_light.forget();
+                mouse_light.forget();
+                return reading;
+            };
+            let io = dock.io.as_mut();
+            let percent = match &reading {
+                Reading::Mouse { percent, .. } => Some(*percent),
                 _ => None,
             };
-            if let (Some(level), Some(mut dock)) = (level, dock)
-                && let Err(e) =
-                    protocol::set_dock_color(dock.io.as_mut(), config.light.dock_color(level).0)
-            {
-                eprintln!("dock lighting: {e}");
+            dock_light.update(
+                lighting::dock_target(&config, percent, previewing),
+                |t, store| lighting::apply_dock(io, t, store),
+            );
+            match &reading {
+                Reading::Mouse {
+                    pid,
+                    percent,
+                    charging,
+                    ..
+                } => {
+                    let zones = device::zones(*pid);
+                    mouse_light.update(
+                        lighting::mouse_target(&config, *percent, *charging),
+                        |t, store| lighting::apply_mouse(io, t, zones, store),
+                    );
+                }
+                _ => mouse_light.forget(),
             }
             reading
         });
@@ -429,20 +454,36 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
 
         let deadline = Instant::now() + wait;
         loop {
-            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            // Wake up early to save pending lighting settings (a time already passed is
+            // handled by the next regular reading, so an absent device cannot cause a busy loop).
+            let now = Instant::now();
+            let until = [
+                dock_light.store_due_after(now),
+                mouse_light.store_due_after(now),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(deadline, Instant::min);
+            match rx.recv_timeout(until.saturating_duration_since(now)) {
                 Ok(Cmd::Preview(Some(p))) => {
                     previewing = Some(p);
-                    preview(&config, p);
+                    if let Ok(Some(mut dock)) = transport::open_dock() {
+                        dock_light.update(
+                            lighting::dock_target(&config, None, previewing),
+                            |t, store| lighting::apply_dock(dock.io.as_mut(), t, store),
+                        );
+                    }
                 }
                 Ok(Cmd::Preview(None)) => {
-                    // Leaving preview mode re-reads at once, which puts the real colour back.
+                    // Leaving preview mode re-reads at once, which puts the real lighting back.
                     if previewing.take().is_some() {
+                        dock_light.forget();
                         break;
                     }
                 }
                 Ok(Cmd::Refresh) | Err(RecvTimeoutError::Timeout) => break,
                 Ok(Cmd::Config(c)) => {
-                    config = c;
+                    set_config(&mut config, c, &mut dock_light, &mut mouse_light);
                     mtime = Config::modified();
                     break;
                 }
@@ -452,18 +493,26 @@ fn poller(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut config: Confi
     }
 }
 
-fn preview(config: &Config, percent: u8) {
-    match transport::open_dock() {
-        Ok(Some(mut dock)) => {
-            if let Err(e) =
-                protocol::set_dock_color(dock.io.as_mut(), config.light.dock_color(percent).0)
-            {
-                eprintln!("preview: {e}");
-            }
-        }
-        Ok(None) => {}
-        Err(e) => eprintln!("preview: {e}"),
+/// Takes new settings; lighting chosen by the user that changed is saved in the device once
+/// editing settles.
+fn set_config(
+    config: &mut Config,
+    new: Config,
+    dock: &mut Tracker<DockTarget>,
+    mouse: &mut Tracker<MouseTarget>,
+) {
+    if new.dock_light_sync
+        && new.dock_mode == DockMode::Effect
+        && (new.dock_effect != config.dock_effect
+            || config.dock_mode != DockMode::Effect
+            || !config.dock_light_sync)
+    {
+        dock.store_later();
     }
+    if new.mouse_light.enabled && new.mouse_light != config.mouse_light {
+        mouse.store_later();
+    }
+    *config = new;
 }
 
 /// `dockbat --once`: print one reading and exit. Handy for bug reports.
@@ -476,6 +525,7 @@ fn print_once() -> i32 {
                 percent,
                 raw,
                 charging,
+                ..
             },
             _,
         )) => {

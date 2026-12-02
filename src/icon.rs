@@ -2,11 +2,11 @@
 
 use tray_icon::Icon;
 
-/// macOS menu bar: a mouse outline drawn as a template image (black + alpha; macOS tints it
-/// for light and dark menu bars). The percentage is shown as text next to it.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn mouse_template() -> Icon {
-    const S: usize = 36;
+const MOUSE_SIZE: usize = 36;
+
+/// Coverage (0..=255) of a mouse outline on a 36 x 36 grid.
+fn mouse_mask() -> Vec<u8> {
+    const S: usize = MOUSE_SIZE;
     const SS: usize = 4; // supersampling per axis
     let inside = |x: f32, y: f32, inset: f32| -> bool {
         // Rounded rectangle body, centred, 20 x 30 with radius 10.
@@ -24,7 +24,7 @@ pub fn mouse_template() -> Icon {
         let cy = y.clamp(t + rad, b - rad);
         (x - cx).powi(2) + (y - cy).powi(2) <= rad * rad
     };
-    let mut rgba = vec![0u8; S * S * 4];
+    let mut mask = vec![0u8; S * S];
     for py in 0..S {
         for px in 0..S {
             let mut hits = 0;
@@ -41,7 +41,46 @@ pub fn mouse_template() -> Icon {
                     }
                 }
             }
-            rgba[(py * S + px) * 4 + 3] = (hits * 255 / (SS * SS)) as u8;
+            mask[py * S + px] = (hits * 255 / (SS * SS)) as u8;
+        }
+    }
+    mask
+}
+
+/// macOS menu bar: the mouse outline as a template image (black + alpha; macOS tints it for
+/// light and dark menu bars). The percentage is shown as text next to it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn mouse_template() -> Icon {
+    let rgba = mouse_mask()
+        .into_iter()
+        .flat_map(|a| [0, 0, 0, a])
+        .collect();
+    Icon::from_rgba(rgba, MOUSE_SIZE as u32, MOUSE_SIZE as u32).expect("valid icon")
+}
+
+/// Windows tray without the number: a light mouse outline with a dark edge, readable on light
+/// and dark taskbars.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn mouse_plain() -> Icon {
+    const S: usize = MOUSE_SIZE;
+    let mask = mouse_mask();
+    let mut rgba = vec![0u8; S * S * 4];
+    for y in 0..S {
+        for x in 0..S {
+            let a = mask[y * S + x];
+            let px = &mut rgba[(y * S + x) * 4..][..4];
+            if a > 0 {
+                px.copy_from_slice(&[235, 235, 235, a]);
+            } else {
+                let edge = (y.saturating_sub(1)..=(y + 1).min(S - 1))
+                    .flat_map(|ny| {
+                        (x.saturating_sub(1)..=(x + 1).min(S - 1)).map(move |nx| (ny, nx))
+                    })
+                    .any(|(ny, nx)| mask[ny * S + nx] > 128);
+                if edge {
+                    px.copy_from_slice(&[20, 20, 20, 200]);
+                }
+            }
         }
     }
     Icon::from_rgba(rgba, S as u32, S as u32).expect("valid icon")

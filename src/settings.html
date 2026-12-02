@@ -108,6 +108,18 @@
   .editor-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; flex-wrap: wrap; gap: 6px; }
   .preview-strip { height: 18px; border-radius: 9px; margin: 8px 0 12px; position: relative; }
   .preview-strip i { position: absolute; top: -3px; width: 2px; height: 24px; background: var(--text); opacity: .5; border-radius: 1px; transform: translateX(-1px); }
+  .mouse-light.off .body { opacity: .4; pointer-events: none; }
+  .ml-scope { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+  .ml-colors { display: flex; gap: 18px; flex-wrap: wrap; }
+  .ml-color { display: flex; align-items: center; gap: 8px; }
+  .ml-color .hex { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  .opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 0; }
+  .opt + .opt { border-top: 1px solid var(--line); margin-top: 10px; }
+  .opt .title { font-weight: 500; }
+  .opt .right { display: flex; align-items: center; gap: 10px; }
+  .note { margin-top: 12px; font-size: 11px; color: var(--muted); }
+  .hidden { display: none !important; }
+  .seg.mode { margin-bottom: 14px; }
   footer { text-align: center; color: var(--muted); font-size: 11px; padding: 4px 0 2px; }
 </style>
 </head>
@@ -142,46 +154,85 @@
       <label class="switch"><input type="checkbox" id="light-on"><span></span></label>
     </div>
     <div class="body">
-      <div class="schemes" id="schemes"></div>
-
-      <div class="label" data-t="transition"></div>
-      <div class="seg" id="smooth">
-        <button data-v="1" data-t="smooth"></button><button data-v="0" data-t="stepped"></button>
+      <div class="seg mode" id="dock-mode">
+        <button data-v="battery" data-t="mode_battery"></button><button data-v="effect" data-t="mode_effect"></button>
       </div>
 
-      <div class="label" data-t="brightness"></div>
-      <div class="slider-row">
-        <input type="range" id="brightness" min="5" max="100" step="1">
-        <span class="value" id="brightness-v"></span>
-      </div>
+      <div id="dock-battery-part">
+        <div class="schemes" id="schemes"></div>
 
-      <div class="preview-box">
-        <div class="row">
-          <div><div class="title" data-t="preview"></div><div class="sub" data-t="preview_hint"></div></div>
-          <label class="switch"><input type="checkbox" id="preview-on"><span></span></label>
+        <div class="label" data-t="transition"></div>
+        <div class="seg" id="smooth">
+          <button data-v="1" data-t="smooth"></button><button data-v="0" data-t="stepped"></button>
         </div>
-        <div class="slider-row" style="margin-top:10px">
-          <input type="range" class="gradient" id="preview" min="0" max="100" step="1" value="100">
-          <span class="value" id="preview-v"></span>
-          <span class="dot" id="preview-dot"></span>
+
+        <div class="label" data-t="brightness"></div>
+        <div class="slider-row">
+          <input type="range" id="brightness" min="5" max="100" step="1">
+          <span class="value" id="brightness-v"></span>
+        </div>
+
+        <div class="preview-box">
+          <div class="row">
+            <div><div class="title" data-t="preview"></div><div class="sub" data-t="preview_hint"></div></div>
+            <label class="switch"><input type="checkbox" id="preview-on"><span></span></label>
+          </div>
+          <div class="slider-row" style="margin-top:10px">
+            <input type="range" class="gradient" id="preview" min="0" max="100" step="1" value="100">
+            <span class="value" id="preview-v"></span>
+            <span class="dot" id="preview-dot"></span>
+          </div>
+        </div>
+
+        <div class="editor" id="editor">
+          <div class="label" data-t="custom_title"></div>
+          <div class="preview-strip" id="strip"></div>
+          <div class="stops" id="stops"></div>
+          <div class="editor-actions">
+            <button class="link" id="add-stop" data-t="add_stop"></button>
+            <span class="sub"><span data-t="start_from"></span> <span id="copy-from"></span></span>
+          </div>
         </div>
       </div>
 
-      <div class="editor" id="editor">
-        <div class="label" data-t="custom_title"></div>
-        <div class="preview-strip" id="strip"></div>
-        <div class="stops" id="stops"></div>
-        <div class="editor-actions">
-          <button class="link" id="add-stop" data-t="add_stop"></button>
-          <span class="sub"><span data-t="start_from"></span> <span id="copy-from"></span></span>
+      <div id="dock-effect-part"><div id="dock-fx"></div></div>
+    </div>
+  </div>
+
+  <div class="card mouse-light" id="mouse-light">
+    <div class="section-head">
+      <div><h2 data-t="mouse_light"></h2><div class="sub" id="ml-hint"></div></div>
+      <label class="switch"><input type="checkbox" id="ml-on"><span></span></label>
+    </div>
+    <div class="body">
+      <div class="ml-scope" id="ml-scope">
+        <div class="seg" id="ml-per-zone"><button data-v="0" data-t="zones_all"></button><button data-v="1" data-t="zones_each"></button></div>
+        <div class="seg" id="ml-zone-tabs"></div>
+      </div>
+      <div id="mouse-fx"></div>
+
+      <div class="opt">
+        <div><div class="title" data-t="follow"></div><div class="sub" data-t="follow_hint"></div></div>
+        <label class="switch"><input type="checkbox" id="ml-follow"><span></span></label>
+      </div>
+      <div class="opt">
+        <div><div class="title" data-t="low_off"></div><div class="sub" data-t="low_off_hint"></div></div>
+        <div class="right">
+          <span class="pct-input"><input type="number" id="ml-low" min="1" max="99" step="1"> <span class="sub">%</span></span>
+          <label class="switch"><input type="checkbox" id="ml-low-on"><span></span></label>
         </div>
       </div>
+      <div class="note" data-t="battery_note"></div>
     </div>
   </div>
 
   <div class="card">
-    <div class="row">
-      <h2 data-t="autostart"></h2>
+    <div class="opt" style="padding-top:0">
+      <div><div class="title" data-t="tray_percent"></div><div class="sub" data-t="tray_percent_hint"></div></div>
+      <label class="switch"><input type="checkbox" id="tray-percent"><span></span></label>
+    </div>
+    <div class="opt">
+      <div class="title" data-t="autostart"></div>
       <label class="switch"><input type="checkbox" id="autostart"><span></span></label>
     </div>
   </div>
@@ -193,7 +244,7 @@
 const T = {
   en: {
     interval: "Refresh interval", minutes_range: "minutes (1–1440)", custom: "Custom",
-    lighting: "Dock lighting", lighting_hint: "Show the battery level on the dock's light ring",
+    lighting: "Dock lighting", lighting_hint: "Off: DockBat leaves the dock lighting as it is",
     transition: "Transition", smooth: "Smooth", stepped: "Stepped", brightness: "Brightness",
     preview: "Preview mode", preview_hint: "The dock shows the colour of the level below until you turn this off or close the window", custom_title: "Colour stops", add_stop: "+ Add stop",
     start_from: "Start from:", autostart: "Launch at login", refresh: "Refresh now",
@@ -202,10 +253,25 @@ const T = {
     offline: "Mouse off or out of range", error: "Could not read the dock",
     classic: "Classic", aurora: "Aurora", ember: "Ember", custom_scheme: "Custom", min: "min",
     remove: "Remove",
+    mouse_light: "Mouse lighting", ml_hint_off: "Off: DockBat leaves the mouse lighting as it is",
+    ml_hint_on: "Saved in the mouse, so it stays when DockBat is closed",
+    ml_hint_offline: "Applied when the mouse is next switched on",
+    zones_all: "All zones", zones_each: "Each zone", effect: "Effect", color: "Colour",
+    duration: "Glow duration", follow: "Follow battery level",
+    follow_hint: "Show the battery level in the dock's colour scheme instead of the effect",
+    low_off: "Lights off on low battery", low_off_hint: "Turns back on while charging or after charging",
+    battery_note: "Mouse lighting uses noticeably more battery.",
+    fx_off: "Off", fx_static: "Static", fx_breathing: "Breathing", fx_breathing_dual: "Two-colour breathing",
+    fx_breathing_random: "Random breathing", fx_spectrum: "Spectrum", fx_reactive: "Reactive",
+    sp1: "Short", sp2: "Medium", sp3: "Long", sp4: "Very long",
+    zone_scroll: "Scroll wheel", zone_logo: "Logo",
+    mode_battery: "Battery colour", mode_effect: "Lighting effect",
+    tray_percent: "Show battery level in the menu bar",
+    tray_percent_hint: "When off only the icon stays; click it to see the level and open the settings",
   },
   zh: {
     interval: "刷新间隔", minutes_range: "分钟（1–1440）", custom: "自定义",
-    lighting: "底座灯光", lighting_hint: "用底座灯环的颜色显示鼠标电量",
+    lighting: "底座灯光", lighting_hint: "关闭时 DockBat 不改动底座现有灯光",
     transition: "过渡方式", smooth: "平滑渐变", stepped: "分段", brightness: "亮度",
     preview: "预览模式", preview_hint: "开启后底座固定显示下方所选电量的颜色，关闭开关或关闭窗口后恢复按实际电量显示", custom_title: "色点", add_stop: "+ 添加色点",
     start_from: "从预设开始：", autostart: "开机自启", refresh: "立即刷新",
@@ -214,6 +280,21 @@ const T = {
     offline: "鼠标已关机或不在范围内", error: "读取底座失败",
     classic: "经典", aurora: "极光", ember: "余烬", custom_scheme: "自定义", min: "分钟",
     remove: "删除",
+    mouse_light: "鼠标灯光", ml_hint_off: "关闭时 DockBat 不改动鼠标现有灯光",
+    ml_hint_on: "设置会保存到鼠标里，关掉 DockBat 也保持",
+    ml_hint_offline: "鼠标下次开机后应用",
+    zones_all: "全部灯区", zones_each: "分别设置", effect: "效果", color: "颜色",
+    duration: "亮起时长", follow: "跟随电量变色",
+    follow_hint: "用底座的配色方案显示电量，代替上面的效果",
+    low_off: "低电量自动关灯", low_off_hint: "充电时或充电后自动恢复",
+    battery_note: "开启鼠标灯光会明显缩短续航。",
+    fx_off: "关闭", fx_static: "常亮", fx_breathing: "呼吸", fx_breathing_dual: "双色呼吸",
+    fx_breathing_random: "随机呼吸", fx_spectrum: "彩虹循环", fx_reactive: "按键反应",
+    sp1: "短", sp2: "中", sp3: "长", sp4: "很长",
+    zone_scroll: "滚轮", zone_logo: "Logo",
+    mode_battery: "电量颜色", mode_effect: "灯光效果",
+    tray_percent: "在状态栏显示电量",
+    tray_percent_hint: "关闭后只显示图标，点击图标仍可查看电量和打开设置",
   },
 };
 const PRESET_MINUTES = [1, 2, 3, 5, 10, 15, 20, 30];
@@ -339,6 +420,11 @@ let customOpen = false;
 function renderLighting() {
   const l = L();
   $("lighting").classList.toggle("off", !S.config.dock_light_sync);
+  const effectMode = S.config.dock_mode === "effect";
+  for (const b of $("dock-mode").children) b.classList.toggle("on", b.dataset.v === S.config.dock_mode);
+  $("dock-battery-part").classList.toggle("hidden", effectMode);
+  $("dock-effect-part").classList.toggle("hidden", !effectMode);
+  if (effectMode) fxEditor($("dock-fx"), () => S.config.dock_effect, DOCK_EFFECTS);
   $("light-on").checked = S.config.dock_light_sync;
 
   const box = $("schemes"); box.innerHTML = "";
@@ -428,8 +514,9 @@ function renderAll() {
   document.documentElement.lang = S.lang === "zh" ? "zh-CN" : "en";
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t[el.dataset.t];
   $("autostart").checked = S.autostart;
+  $("tray-percent").checked = S.config.tray_percent;
   $("footer").textContent = `DockBat ${S.version}`;
-  renderIntervals(); renderLighting(); renderStatus();
+  renderIntervals(); renderLighting(); renderMouse(); renderStatus();
 }
 
 // ---- Events ----
@@ -484,10 +571,112 @@ $("preview").oninput = () => {
   if (!$("preview-on").checked) setPreview(true); else previewSend();
 };
 
+// ---- Effect editor, shared by the dock (effect mode) and the mouse ----
+const EFFECTS = ["off", "static", "breathing", "breathing_dual", "breathing_random", "spectrum", "reactive"];
+const DOCK_EFFECTS = EFFECTS.filter((e) => e !== "reactive");   // the dock has no buttons
+const WITH_COLOR = ["static", "breathing", "breathing_dual", "reactive"];
+
+// Draws effect chips, colours, duration and brightness for the settings block `cfg()`.
+// With `brightnessOnly` just the brightness slider is shown.
+function fxEditor(root, cfg, effects, brightnessOnly = false) {
+  root.innerHTML = `
+    <div class="fx-main">
+      <div class="label">${t.effect}</div><div class="chips fx-chips"></div>
+      <div class="fx-color-part"><div class="label">${t.color}</div>
+        <div class="ml-colors">
+          <label class="ml-color"><input type="color" class="fx-c1"><span class="hex fx-h1"></span></label>
+          <label class="ml-color fx-c2-wrap"><input type="color" class="fx-c2"><span class="hex fx-h2"></span></label>
+        </div>
+      </div>
+      <div class="fx-speed-part"><div class="label">${t.duration}</div><div class="seg fx-speed"></div></div>
+    </div>
+    <div class="label">${t.brightness}</div>
+    <div class="slider-row"><input type="range" class="fx-b" min="0" max="100" step="1"><span class="value fx-bv"></span></div>`;
+  const q = (c) => root.querySelector(c);
+  const z = cfg();
+  const redraw = () => fxEditor(root, cfg, effects, brightnessOnly);
+  q(".fx-main").classList.toggle("hidden", brightnessOnly);
+  for (const e of effects) {
+    const b = document.createElement("button");
+    b.className = "chip" + (z.effect === e ? " on" : "");
+    b.textContent = t["fx_" + e];
+    b.onclick = () => { cfg().effect = e; redraw(); save(); };
+    q(".fx-chips").appendChild(b);
+  }
+  q(".fx-color-part").classList.toggle("hidden", !WITH_COLOR.includes(z.effect));
+  q(".fx-c2-wrap").classList.toggle("hidden", z.effect !== "breathing_dual");
+  for (const [inp, hex, key] of [[".fx-c1", ".fx-h1", "color"], [".fx-c2", ".fx-h2", "color2"]]) {
+    q(inp).value = z[key]; q(hex).textContent = z[key].toUpperCase();
+    // Only the text is updated while dragging, so the colour picker stays open.
+    q(inp).oninput = () => { cfg()[key] = q(inp).value; q(hex).textContent = q(inp).value.toUpperCase(); save(150); };
+  }
+  q(".fx-speed-part").classList.toggle("hidden", z.effect !== "reactive");
+  for (let i = 1; i <= 4; i++) {
+    const b = document.createElement("button");
+    b.textContent = t["sp" + i]; b.classList.toggle("on", z.speed === i);
+    b.onclick = () => { cfg().speed = i; redraw(); save(); };
+    q(".fx-speed").appendChild(b);
+  }
+  q(".fx-b").value = z.brightness; q(".fx-bv").textContent = z.brightness + "%";
+  q(".fx-b").oninput = () => { const v = +q(".fx-b").value; cfg().brightness = v; q(".fx-bv").textContent = v + "%"; save(150); };
+}
+
+// ---- Mouse lighting ----
+let mlZone = null;   // zone being edited in "each zone" mode
+const M = () => S.config.mouse_light;
+const zonesNow = () => (reading && reading.zones) || [];
+// The settings block being edited: all zones, or one zone (created from "all" on first edit).
+function zoneCfg() {
+  const m = M(), zones = zonesNow();
+  if (!m.per_zone || !zones.length) return m.all;
+  if (!zones.includes(mlZone)) mlZone = zones[0];
+  if (!m.zones[mlZone]) m.zones[mlZone] = { ...m.all };
+  return m.zones[mlZone];
+}
+function renderMouse() {
+  if (!S) return;
+  const m = M(), zones = zonesNow();
+  $("mouse-light").classList.toggle("off", !m.enabled);
+  $("ml-on").checked = m.enabled;
+  $("ml-hint").textContent = !m.enabled ? t.ml_hint_off
+    : (reading && reading.state === "mouse") ? t.ml_hint_on : t.ml_hint_offline;
+  $("ml-scope").classList.toggle("hidden", !zones.length || m.follow_battery);
+  for (const b of $("ml-per-zone").children) b.classList.toggle("on", (b.dataset.v === "1") === m.per_zone);
+  const tabs = $("ml-zone-tabs"); tabs.innerHTML = "";
+  tabs.classList.toggle("hidden", !m.per_zone);
+  zoneCfg();
+  for (const name of zones) {
+    const b = document.createElement("button");
+    b.textContent = t["zone_" + name] || name;
+    b.classList.toggle("on", name === mlZone);
+    b.onclick = () => { mlZone = name; renderMouse(); };
+    tabs.appendChild(b);
+  }
+  // Following the battery uses the "all zones" brightness and no effect.
+  fxEditor($("mouse-fx"), m.follow_battery ? () => M().all : zoneCfg, EFFECTS, m.follow_battery);
+  $("ml-follow").checked = m.follow_battery;
+  $("ml-low-on").checked = m.low_battery_off;
+  if (document.activeElement !== $("ml-low")) $("ml-low").value = m.low_battery_below;
+}
+$("ml-on").onchange = () => { M().enabled = $("ml-on").checked; renderMouse(); save(); };
+for (const b of $("ml-per-zone").children) b.onclick = () => { M().per_zone = b.dataset.v === "1"; renderMouse(); save(); };
+$("ml-follow").onchange = () => { M().follow_battery = $("ml-follow").checked; renderMouse(); save(); };
+$("ml-low-on").onchange = () => { M().low_battery_off = $("ml-low-on").checked; save(); };
+$("ml-low").oninput = () => { const v = Math.round(+$("ml-low").value); if (v >= 1 && v <= 99) { M().low_battery_below = v; save(400); } };
+$("ml-low").onblur = () => renderMouse();
+
+// ---- Dock mode and general ----
+for (const b of $("dock-mode").children) b.onclick = () => {
+  S.config.dock_mode = b.dataset.v;
+  if (S.config.dock_mode !== "battery" && $("preview-on").checked) setPreview(false);
+  renderLighting(); save();
+};
+$("tray-percent").onchange = () => { S.config.tray_percent = $("tray-percent").checked; save(); };
+
 // ---- Called from Rust ----
 window.dockbat = {
   state(s) { S = s; renderAll(); },
-  reading(r) { reading = r; renderStatus(); },
+  reading(r) { reading = r; renderStatus(); renderMouse(); },
   autostart(on) { if (S) { S.autostart = on; $("autostart").checked = on; } },
 };
 send({ t: "ready" });

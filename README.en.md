@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-A tiny tray app that shows the battery level of a wireless mouse connected through a Razer Mouse Dock Pro or Mouse Dock V2 Pro, in the **macOS menu bar** or the **Windows notification area**, and can optionally fade the dock's light ring through colours to match.
+A tiny tray app that shows the battery level of a wireless mouse connected through a Razer Mouse Dock Pro or Mouse Dock V2 Pro, in the **macOS menu bar** or the **Windows notification area**. It can also colour the dock's light ring or the mouse lighting by battery level, or give them RGB effects of your choice.
 
 No Razer Synapse, no drivers.
 
@@ -38,16 +38,17 @@ A mouse that is not listed is still read, it is only shown as "Mouse XXXX". Test
 
 ## Features
 
-- Battery level in the menu bar / tray, with ⚡ while charging (a bar under the digits on Windows)
+- Battery level in the menu bar / tray, with ⚡ while charging (a bar under the digits on Windows); the number can be turned off, leaving just the icon
 - A settings window (menu → "Settings…") where every option applies as you click:
   - **Refresh interval**: 1 / 2 / 3 / 5 / 10 / 15 / 20 / 30 minutes, or any custom value from 1 to 1440
-  - **Dock lighting**: three built-in schemes (Classic: green → yellow → orange → red; Aurora: cyan → blue → violet → magenta; Ember: warm white → amber → deep red) or your own 2–8 colour stops (level + colour)
-  - **Smooth or stepped** transitions; smooth blends in the OKLab colour space, so fades look natural
-  - **Brightness**
-  - **Preview mode**: the dock holds the colour of a chosen level while you pick a scheme; turning it off or closing the window goes back to the real level
+  - **Dock lighting**, in one of two modes:
+    - **Battery colour**: three built-in schemes (Classic: green → yellow → orange → red; Aurora: cyan → blue → violet → magenta; Ember: warm white → amber → deep red) or your own 2–8 colour stops (level + colour); smooth (OKLab) or stepped transitions, brightness, and a **preview mode** that holds the colour of a chosen level while you pick a scheme
+    - **Lighting effect**: static, breathing, two-colour breathing, random breathing, spectrum or off, with colour and brightness
+  - **Mouse lighting**: static, breathing, two-colour breathing, random breathing, spectrum, reactive or off, for all zones at once or per zone (Naga V3 Pro: scroll wheel, logo). Optionally **follow the battery level** (in the dock's scheme) and **switch off on low battery** (back on while charging). Saved in the mouse, so it stays when DockBat is not running
   - **Launch at login**
+- With the dock or mouse lighting switched off in DockBat, their lighting is left exactly as it is
 - Colours sent to the dock are gamma-corrected for LEDs, so the ring matches what you see on screen
-- Lighting is not written to the dock's flash memory, so frequent updates cause no wear; after the dock loses power, the next refresh puts the colour back
+- Battery colours are not written to the devices' flash memory, so frequent updates cause no wear; after the dock loses power, the next refresh puts the colour back. Effects you choose are saved in the device once, 3 seconds after you stop adjusting
 - Retries every minute while the mouse is off or the dock is unplugged
 - English and Simplified Chinese UI, following the system language
 
@@ -78,7 +79,7 @@ The dock speaks 90-byte HID feature reports. The top 3 bits of the transaction i
 
 1. `0x00/0xBF` to the dock: pairing slots, with each mouse's id and online flag
 2. `0x07/0x80` and `0x07/0x84` to the mouse (transaction id `0x1F`): level (0–255) and charging flag
-3. `0x0F/0x02` to the dock, without saving to flash: static colour of the light ring
+3. `0x0F/0x02` and `0x0F/0x04` to the dock or the mouse: lighting effect and brightness, optionally saved to flash
 
 See [`src/protocol.rs`](src/protocol.rs). The protocol details come from observing the author's own hardware and from what [openrazer](https://github.com/openrazer/openrazer) documents publicly; no openrazer code is copied. Device ids were cross-checked with openrazer and [razer-battery-report](https://github.com/xzeldon/razer-battery-report).
 

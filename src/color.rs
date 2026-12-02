@@ -40,6 +40,13 @@ impl Rgb {
     }
 }
 
+/// Hardware brightness value (0..=255) for a brightness slider at `percent`. LEDs dim
+/// linearly, so the slider position is treated like an sRGB level to make it feel even.
+pub fn led_level(percent: u8) -> u8 {
+    let srgb = (percent.min(100) as u32 * 255 / 100) as u8;
+    (srgb_to_linear(srgb) * 255.0).round() as u8
+}
+
 impl Serialize for Rgb {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&self.hex())

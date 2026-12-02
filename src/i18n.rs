@@ -32,7 +32,7 @@ strings! {
     updated => "Updated", "更新于";
     error => "Error", "错误";
     refresh_now => "Refresh now", "立即刷新";
-    dock_light => "Show battery on dock lighting", "底座灯光显示电量";
+    dock_light => "Dock lighting", "底座灯光";
     settings => "Settings…", "设置…";
     settings_title => "DockBat Settings", "DockBat 设置";
     quit => "Quit DockBat", "退出 DockBat";
