@@ -31,6 +31,7 @@ pub enum Message {
         percent: Option<u8>,
     },
     Refresh,
+    Quit,
 }
 
 /// The app icon for the window's title bar and taskbar button (Windows; macOS uses the

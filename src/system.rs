@@ -133,6 +133,33 @@ mod autostart_imp {
     }
 }
 
+/// Makes this the only running copy. Returns false if another copy is running, after asking
+/// it (through a named event) to call its `on_activate`, which shows the settings window.
+#[cfg(windows)]
+pub fn single_instance(on_activate: impl Fn() + Send + 'static) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, INFINITE, SetEvent, WaitForSingleObject,
+    };
+    let name: Vec<u16> = "Local\\HaloDock.ShowSettings\0".encode_utf16().collect();
+    // Auto-reset, initially unset. If the event exists, another copy created it.
+    let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+    if handle.is_null() {
+        return true;
+    }
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe { SetEvent(handle) };
+        return false;
+    }
+    let handle = handle as usize; // the handle lives as long as the process
+    std::thread::spawn(move || {
+        while unsafe { WaitForSingleObject(handle as _, INFINITE) } == WAIT_OBJECT_0 {
+            on_activate();
+        }
+    });
+    true
+}
+
 /// Size in pixels of a notification area icon at the current display scale.
 #[cfg(windows)]
 pub fn tray_icon_size() -> u32 {

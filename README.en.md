@@ -40,7 +40,7 @@ A mouse that is not listed is still read, it is only shown as "Mouse XXXX". Test
 
 ## Features
 
-- The menu bar / tray icon is a "halo" gauge: the lit part of the ring is the battery level, with a bolt while charging. The ring uses the app icon's RGB gradient with the number in the middle, turning red below 20% (on macOS the number is system text, following light and dark menu bars); the number can be turned off, leaving just the gauge
+- The menu bar / tray icon is a "halo" gauge: the lit part of the ring is the battery level, with a bolt while charging. The ring uses the app icon's RGB gradient with the number in the middle, turning red below 20% (on macOS the number is system text, following light and dark menu bars). It can also be hidden altogether; open Halo Dock again to get back to the settings
 - A settings window (menu → "Settings…") where every option applies as you click:
   - **Refresh interval**: 1 / 2 / 3 / 5 / 10 / 15 / 20 / 30 minutes, or any custom value from 1 to 1440
   - **Dock lighting**, in one of two modes:

@@ -56,6 +56,10 @@ enum UserEvent {
     ConfigReloaded(Config),
     /// A message from the settings page.
     Ipc(String),
+    /// The app was opened again while running (the way back to the settings when the tray
+    /// item is hidden). Sent on Windows; macOS reports it as `Event::Reopen`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    OpenSettings,
 }
 
 /// Requests from the UI thread to the poller thread.
@@ -83,6 +87,16 @@ fn main() {
     }
 
     let proxy = event_loop.create_proxy();
+    // Windows: a second start of the app asks this one to show the settings, then exits.
+    #[cfg(windows)]
+    {
+        let proxy = proxy.clone();
+        if !system::single_instance(move || {
+            let _ = proxy.send_event(UserEvent::OpenSettings);
+        }) {
+            return;
+        }
+    }
     let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |e| {
         let _ = menu_proxy.send_event(UserEvent::Menu(e));
@@ -107,6 +121,8 @@ fn main() {
         match event {
             // The tray icon must be created once the loop is running.
             Event::NewEvents(StartCause::Init) => app.ui = Some(Ui::new(&app.config)),
+            // macOS: the app was opened again (Finder, Launchpad, Spotlight) while running.
+            Event::Reopen { .. } => app.open_settings(target),
             Event::WindowEvent {
                 window_id,
                 event: WindowEvent::CloseRequested,
@@ -142,9 +158,11 @@ impl App {
                 self.last = Some((reading, at));
                 self.show_reading();
             }
+            UserEvent::OpenSettings => self.open_settings(target),
             UserEvent::ConfigReloaded(c) => {
                 self.config = c;
                 self.sync_settings();
+                self.show_reading();
                 if let Some(s) = &self.settings {
                     s.send_state(&self.config, system::autostart_enabled());
                 }
@@ -165,14 +183,15 @@ impl App {
                 _ => {}
             },
             UserEvent::Ipc(body) => match serde_json::from_str::<Message>(&body) {
-                Ok(msg) => self.handle_page(msg),
+                Ok(msg) => return self.handle_page(msg),
                 Err(e) => eprintln!("settings page sent {body:?}: {e}"),
             },
         }
         true
     }
 
-    fn handle_page(&mut self, msg: Message) {
+    /// Returns false when the app should quit.
+    fn handle_page(&mut self, msg: Message) -> bool {
         match msg {
             Message::Ready => {
                 if let Some(s) = &self.settings {
@@ -200,7 +219,9 @@ impl App {
             Message::Refresh => {
                 let _ = self.tx.send(Cmd::Refresh);
             }
+            Message::Quit => return false,
         }
+        true
     }
 
     fn open_settings(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
@@ -224,9 +245,10 @@ impl App {
         self.show_reading();
     }
 
-    fn sync_settings(&self) {
-        if let Some(ui) = &self.ui {
+    fn sync_settings(&mut self) {
+        if let Some(ui) = &mut self.ui {
             ui.light.set_checked(self.config.dock_light_sync);
+            ui.set_visible(self.config.tray_visible);
         }
     }
 
@@ -235,7 +257,7 @@ impl App {
             return;
         };
         if let Some(ui) = &mut self.ui {
-            ui.show(reading, *at, &self.config);
+            ui.show(reading, *at);
         }
         if let Some(s) = &self.settings {
             s.send_reading(&reading_json(reading, *at));
@@ -257,6 +279,8 @@ struct Ui {
     status: MenuItem,
     updated: MenuItem,
     light: CheckMenuItem,
+    /// Whether the item is shown in the menu bar / notification area.
+    visible: bool,
     /// Keeps the macOS application menu (needed for copy/paste shortcuts in the settings
     /// window) alive.
     #[cfg(target_os = "macos")]
@@ -305,17 +329,27 @@ impl Ui {
         );
         let tray = builder.build().expect("failed to create tray icon");
 
-        Self {
+        let mut ui = Self {
             tray,
             status,
             updated,
             light,
+            visible: true,
             #[cfg(target_os = "macos")]
             _app_menu: app_menu(),
+        };
+        ui.set_visible(config.tray_visible);
+        ui
+    }
+
+    fn set_visible(&mut self, visible: bool) {
+        if visible != self.visible {
+            self.visible = visible;
+            let _ = self.tray.set_visible(visible);
         }
     }
 
-    fn show(&mut self, reading: &Result<Reading>, at: DateTime<Local>, config: &Config) {
+    fn show(&mut self, reading: &Result<Reading>, at: DateTime<Local>) {
         let (line, percent, charging) = match reading {
             Ok(Reading::Mouse {
                 mouse,
@@ -342,12 +376,12 @@ impl Ui {
             .set_text(format!("{} {}", i18n::updated(), at.format("%H:%M")));
         let _ = self.tray.set_tooltip(Some(format!("Halo Dock — {line}")));
 
-        // The icon is a gauge of the level with the number inside; the number can be turned
-        // off, the icon cannot (it is the way into the menu). The tooltip and the menu always
-        // show the level.
-        let number = config
-            .tray_percent
-            .then(|| percent.map_or_else(|| "--".into(), |p| p.to_string()));
+        // The icon is a gauge of the level with the number inside. Hidden items are not drawn;
+        // showing the item again redraws it from the latest reading.
+        if !self.visible {
+            return;
+        }
+        let number = Some(percent.map_or_else(|| "--".into(), |p| p.to_string()));
         let low = percent.is_some_and(|p| p < icon::LOW);
         #[cfg(target_os = "macos")]
         {
@@ -355,12 +389,12 @@ impl Ui {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (low, config);
+            let _ = (low, number);
             let img = icon::tray(
                 system::tray_icon_size(),
                 percent,
                 charging,
-                number.is_some(),
+                true,
                 system::taskbar_is_dark(),
             );
             let _ = self.tray.set_icon(Some(img.icon()));

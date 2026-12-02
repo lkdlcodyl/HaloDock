@@ -20,9 +20,10 @@ pub const MAX_STOPS: usize = 8;
 pub struct Config {
     /// Minutes between two readings.
     pub interval_minutes: u32,
-    /// Show the battery level as a number in the menu bar / notification area. The icon
-    /// itself always stays, as it is the way into the menu and the settings.
-    pub tray_percent: bool,
+    /// Show the gauge with the battery level in the menu bar / notification area. When off
+    /// nothing is shown there; opening the app again brings up the settings. (Up to 0.2 a
+    /// `tray_percent` setting only hid the number; it is ignored, so nobody loses the icon.)
+    pub tray_visible: bool,
     /// Halo Dock manages the dock's light ring. When false the ring is left as it is.
     pub dock_light_sync: bool,
     /// What the light ring shows.
@@ -139,7 +140,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             interval_minutes: 5,
-            tray_percent: true,
+            tray_visible: true,
             dock_light_sync: true,
             dock_mode: DockMode::Battery,
             light: LightConfig::default(),
